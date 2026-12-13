@@ -1,13 +1,16 @@
+import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createPool, migrate } from '../src/db.js';
+import { passwordProblems } from '../src/policy.js';
 import { canSee } from '../src/events.js';
 import { canTransition } from '../src/requests.js';
 import { DEMO_PASSWORD, seed } from '../src/seed.js';
 
 const db = createPool(process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/cityreq_test');
-const app = createApp(db, { authLimit: 1000 });
+// DNS is replaced so that tests do not depend on the network.
+const app = createApp(db, { authLimit: 1000, mailDomainCheck: async (domain) => domain !== 'no-mail.test' });
 
 async function signIn(email: string) {
   const agent = request.agent(app);
@@ -17,10 +20,11 @@ async function signIn(email: string) {
 
 async function registerCitizen(email: string) {
   const agent = request.agent(app);
-  await agent.post('/api/auth/register').send({ email, name: 'Test Person', password: 'long-password' }).expect(201);
+  await agent.post('/api/auth/register').send({ email, name: 'Test Person', password: PASSWORD }).expect(201);
   return agent;
 }
 
+const PASSWORD = 'Long-enough-7';
 const draft = {
   title: 'Broken bench in the park',
   description: 'One plank is missing from the bench.',
@@ -28,11 +32,13 @@ const draft = {
   district: 'Medeu',
   categoryId: '1',
 };
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+const picture = () => sharp({ create: { width: 4, height: 4, channels: 3, background: '#333' } });
+let PNG: Buffer;
 
 beforeAll(async () => {
   await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
   await migrate(db);
+  PNG = await picture().png().toBuffer();
 });
 beforeEach(async () => {
   await db.query('TRUNCATE users, sessions, categories, requests, comments, status_events RESTART IDENTITY CASCADE');
@@ -66,13 +72,29 @@ describe('authentication', () => {
 
   it('rejects a duplicate email, a weak password and a wrong password', async () => {
     const register = (body: object) => request(app).post('/api/auth/register').send(body);
-    await register({ email: 'citizen@example.com', name: 'Copy', password: 'long-password' }).expect(409);
+    await register({ email: 'citizen@example.com', name: 'Copy', password: PASSWORD }).expect(409);
     const weak = await register({ email: 'a@example.com', name: 'Al', password: 'short' }).expect(400);
     expect(weak.body.error.details[0].field).toBe('password');
     await request(app)
       .post('/api/auth/login')
       .send({ email: 'citizen@example.com', password: 'wrong-password' })
       .expect(401);
+  });
+
+  it('refuses a badly formed address and a domain that cannot receive mail', async () => {
+    const register = (email: string) =>
+      request(app).post('/api/auth/register').send({ email, name: 'Test Person', password: PASSWORD });
+    await register('not-an-email').expect(400);
+    const typo = await register('someone@no-mail.test').expect(400);
+    expect(typo.body.error.code).toBe('bad_email_domain');
+  });
+
+  it('describes exactly what a weak password is missing', () => {
+    expect(passwordProblems('Long-enough-7', 'ann@example.com')).toEqual([]);
+    expect(passwordProblems('alllowercase', 'ann@example.com')).toEqual(['an uppercase letter', 'a digit']);
+    expect(passwordProblems('Password-123', 'ann@example.com')[0]).toContain('common');
+    expect(passwordProblems('Aidana-2026-x', 'aidana@example.com')).toEqual(['not your email name']);
+    expect(passwordProblems('Жж1'.repeat(15), 'ann@example.com')).toContain('no longer than 72 bytes');
   });
 
   it('refuses a forged cookie, an expired session and a write from a foreign origin', async () => {
@@ -91,6 +113,17 @@ describe('requests', () => {
     expect(created.body).toMatchObject({ status: 'new', hasPhoto: true });
     const photo = await agent.get(`/api/requests/${created.body.id}/photo`).expect(200);
     expect(photo.headers['content-type']).toBe('image/png');
+  });
+
+  it('removes photo metadata such as the GPS position', async () => {
+    const agent = await signIn('citizen@example.com');
+    const withExif = await picture()
+      .withExif({ IFD0: { Copyright: 'secret-location' } })
+      .jpeg()
+      .toBuffer();
+    const created = await agent.post('/api/requests').field(draft).attach('photo', withExif, 'a.jpg').expect(201);
+    const stored = await agent.get(`/api/requests/${created.body.id}/photo`).expect(200);
+    expect((await sharp(stored.body).metadata()).exif).toBeUndefined();
   });
 
   it('rejects invalid fields, a fake image and an oversized photo', async () => {
@@ -117,10 +150,10 @@ describe('requests', () => {
   it('paginates, filters and matches search text literally', async () => {
     const agent = await signIn('staff@example.com');
     const page = await agent.get('/api/requests?pageSize=2&page=3').expect(200);
-    expect(page.body).toMatchObject({ total: 6, page: 3 });
+    expect(page.body).toMatchObject({ total: 24, page: 3 });
     expect(page.body.items).toHaveLength(2);
-    expect((await agent.get('/api/requests?status=resolved')).body.total).toBe(1);
-    expect((await agent.get('/api/requests?q=abai')).body.total).toBe(1);
+    expect((await agent.get('/api/requests?status=resolved')).body.total).toBe(7);
+    expect((await agent.get('/api/requests?q=abai')).body.total).toBe(2);
     expect((await agent.get('/api/requests').query({ q: '%' })).body.total).toBe(0);
     await agent.get('/api/requests?pageSize=1000').expect(400);
   });
@@ -171,6 +204,6 @@ describe('administration', () => {
     const citizen = await signIn('citizen@example.com');
     await citizen.post('/api/requests').field(draft).expect(400);
     const stats = await admin.get('/api/stats').expect(200);
-    expect(stats.body.byStatus).toContainEqual({ status: 'new', count: 3 });
+    expect(stats.body.byStatus).toContainEqual({ status: 'new', count: 11 });
   });
 });

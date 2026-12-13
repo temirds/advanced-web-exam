@@ -1,0 +1,45 @@
+import { expect, test, type Browser } from '@playwright/test';
+
+async function signIn(browser: Browser, email: string) {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto('/');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill('Demo-pass-2026');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('table')).toBeVisible();
+  return page;
+}
+
+test('a report travels from the citizen to staff and back live', async ({ browser }) => {
+  const title = `Traffic light stuck on red ${Date.now()}`;
+  const citizen = await signIn(browser, 'citizen@example.com');
+  await citizen.getByRole('link', { name: 'Report a problem' }).click();
+  await citizen.getByLabel('What is wrong').fill(title);
+  await citizen.getByLabel('Category').selectOption({ label: 'Street lighting' });
+  await citizen.getByLabel('Street and house number').fill('Abylai Khan Ave and Gogol St junction');
+  await citizen.getByLabel('District').selectOption('Almaly');
+  await citizen.getByLabel('Details').fill('It has been red in all directions since morning.');
+  await citizen.getByRole('button', { name: 'Send request' }).click();
+  await expect(citizen.getByRole('heading', { name: title })).toBeVisible();
+
+  const staff = await signIn(browser, 'staff@example.com');
+  await staff.getByRole('link', { name: title }).click();
+  await staff.getByRole('button', { name: 'Take this request' }).click();
+  await staff.getByRole('button', { name: 'Start work' }).click();
+
+  // The citizen's page was not reloaded: the change arrived over Server-Sent Events.
+  await expect(citizen.getByText('New to In progress')).toBeVisible();
+});
+
+test('registration explains the password rules and works on a phone screen', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.getByLabel('Your name').fill('Test Person');
+  await page.getByLabel('Email').fill('test.person@gmail.com');
+  await page.getByLabel('Password', { exact: true }).fill('short');
+  await page.getByLabel('Repeat password').fill('different');
+  await expect(page.getByText('The passwords do not match.')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Password rules' })).toContainText('At least 10 characters: not yet');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});

@@ -11,11 +11,13 @@
     "lint": "eslint . && prettier --check .",
     "dev:server": "npm run dev -w server",
     "dev:web": "npm run dev -w web",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:e2e": "playwright test"
   },
   "type": "module",
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.66.0",
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^5.2.0",
     "prettier": "^3.10.2",
