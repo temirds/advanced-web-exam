@@ -8,7 +8,7 @@ them, and administrators manage the service. Capstone project for Advanced Web T
 With Docker:
 
 ```bash
-docker compose up --build
+SEED_DEMO=true docker compose up --build   # PowerShell: $env:SEED_DEMO='true'; docker compose up --build
 ```
 
 Open http://localhost:3000. API reference: http://localhost:3000/api/docs
@@ -21,29 +21,40 @@ Demo accounts, created in an empty database while `SEED_DEMO=true` (password `De
 | staff@example.com   | staff   |
 | admin@example.com   | admin   |
 
-These are public test credentials. Set `SEED_DEMO=false` for anything but a local demo.
+These are public test credentials, so seeding is off by default. For a real installation start without it and
+create the first administrator:
+
+```bash
+docker compose up -d --build
+docker compose exec -e ADMIN_EMAIL=you@your-domain -e ADMIN_PASSWORD='...' app node server/dist/create-admin.js
+```
+
+Behind a reverse proxy set `TRUST_PROXY=1` (and `COOKIE_SECURE=true` with HTTPS).
 
 ## Develop
 
-Requires Node 20.11+ and PostgreSQL 16 (or Docker). Settings are described in `.env.example`.
+Requires Node 20.19+ (or 22) and PostgreSQL 16 (or Docker). `.env.example` lists the settings; Docker Compose
+reads `.env`, the server itself reads only environment variables.
 
 ```bash
 npm ci
-docker run -d --name cityreq-testdb -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cityreq_test -p 5433:5432 postgres:16-alpine
-export DATABASE_URL=postgres://postgres:postgres@localhost:5433/cityreq_test SEED_DEMO=true
+docker run -d --name cityreq-testdb -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cityreq_dev -p 5433:5432 postgres:16-alpine
+docker exec cityreq-testdb createdb -U postgres cityreq_test
+docker exec cityreq-testdb createdb -U postgres cityreq_e2e
+export DATABASE_URL=postgres://postgres:postgres@localhost:5433/cityreq_dev SEED_DEMO=true
 npm run dev:server   # API on :3000
 npm run dev:web      # client on :5173, proxies /api
 ```
 
 PowerShell: `$env:DATABASE_URL = '...'; $env:SEED_DEMO = 'true'`.
 
-| Command                                          | What it does                                                                |
-| ------------------------------------------------ | --------------------------------------------------------------------------- |
-| `npm test`                                       | Server integration tests (**they wipe the test database**) and client tests |
-| `npm run test:e2e`                               | Browser tests; needs `npm run build` and an empty `cityreq_e2e` database    |
-| `npm run lint`                                   | ESLint and Prettier                                                         |
-| `npm run build`                                  | Type check and production build                                             |
-| `BENCH_DATABASE_URL=... npm run bench -w server` | Latency measurement (**wipes that database**)                               |
+| Command                                          | What it does                                                                                          |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `npm test`                                       | Server integration tests (**they wipe** `TEST_DATABASE_URL`, default `cityreq_test`) and client tests |
+| `npm run test:e2e`                               | Browser tests; needs `npm run build` and an empty `cityreq_e2e` database                              |
+| `npm run lint`                                   | ESLint and Prettier                                                                                   |
+| `npm run build`                                  | Type check and production build                                                                       |
+| `BENCH_DATABASE_URL=... npm run bench -w server` | Latency measurement (**wipes that database**)                                                         |
 
 ## Layout
 

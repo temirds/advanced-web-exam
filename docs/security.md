@@ -24,18 +24,18 @@ Checks are made on the server; hiding buttons in the client is only convenience.
 
 ## OWASP Top 10 (2021)
 
-| Risk                        | Measure                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------- |
-| A01 Broken access control   | Role middleware, ownership check returning 404, tests for both                              |
-| A02 Cryptographic failures  | bcrypt, hashed session tokens, HTTPS expected in deployment                                 |
-| A03 Injection               | Parameterized queries only; `LIKE` wildcards escaped; React escapes output; CSP from Helmet |
-| A04 Insecure design         | Explicit status flow, row locks, audit trail in `status_events`                             |
-| A05 Misconfiguration        | Helmet headers, no stack traces in responses, secrets from environment                      |
-| A06 Vulnerable components   | Lock file, `npm audit` in CI                                                                |
-| A07 Authentication failures | Rate limit on register and login, same message for unknown email and wrong password         |
-| A08 Integrity failures      | `npm ci` from the lock file                                                                 |
-| A09 Logging and monitoring  | Server errors are logged; no alerting (limitation)                                          |
-| A10 SSRF                    | Only a DNS lookup of the email domain at registration; no URL from a user is fetched        |
+| Risk                        | Measure                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A01 Broken access control   | Role middleware, ownership check returning 404, tests for both                                         |
+| A02 Cryptographic failures  | bcrypt, hashed session tokens, HTTPS expected in deployment                                            |
+| A03 Injection               | Parameterized queries only; `LIKE` wildcards escaped; React escapes output; CSP from Helmet            |
+| A04 Insecure design         | Explicit status flow, row locks, audit trail in `status_events`                                        |
+| A05 Misconfiguration        | Helmet headers, no stack traces in responses, secrets from environment                                 |
+| A06 Vulnerable components   | Lock file, `npm audit` in CI                                                                           |
+| A07 Authentication failures | Limits per address and per account; login answers and times alike for unknown email and wrong password |
+| A08 Integrity failures      | `npm ci` from the lock file                                                                            |
+| A09 Logging and monitoring  | Server errors are logged; no alerting (limitation)                                                     |
+| A10 SSRF                    | Only a DNS lookup of the email domain at registration; no URL from a user is fetched                   |
 
 ## CSRF and CORS
 
@@ -48,7 +48,16 @@ rejecting requests whose `Origin` host differs from the server's host.
 to users who may read the request. Images are decoded and re-encoded, which removes EXIF data including GPS
 position, and a pixel limit guards against decompression bombs.
 
+## Abuse limits
+
+Register and login: 30 attempts per address and 10 failures per account in 15 minutes. Creating requests and
+comments: 60 per user in 15 minutes. `X-Forwarded-For` is trusted only when `TRUST_PROXY` says so.
+
 ## Remaining risks
+
+- Registration answers 409 for a taken email, which reveals that an account exists.
+- The per-account limit lets an attacker lock a known account out for 15 minutes.
+- Limits are held in memory and reset on restart.
 
 Mailboxes are not confirmed by letter, no account lockout beyond the per-IP rate limit, no alerting, and demo credentials are
 public when seeding is on.

@@ -86,7 +86,8 @@ event → browsers of the author and staff refetch.
 ## Failure handling
 
 - Database down: health returns 503, requests return 500 with the common error shape.
-- Lost event stream: the browser reconnects and refetches everything it shows.
+- Database restart: the pool drops broken connections and opens new ones; containers restart unless stopped.
+- Lost event stream: the client reconnects and refetches everything it shows.
 - Concurrent changes: row lock for status, conditional update for taking a request.
 - Serverless would not suit the long-lived event stream; scaling out would need a shared channel such as
   PostgreSQL `LISTEN/NOTIFY` or Redis for the hub.
