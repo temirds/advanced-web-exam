@@ -19,6 +19,8 @@ const db = createPool(url);
 const app = createApp(db, {
   authLimit: 1000,
   writeLimit: 1000,
+  createLimit: 1000,
+  registerLimit: 1000,
   mailDomainCheck: async (domain) => domain !== 'no-mail.test',
 });
 
@@ -334,5 +336,39 @@ describe('idle sessions', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     await agent.post('/api/auth/login').send({ email: 'staff@example.com', password: DEMO_PASSWORD }).expect(200);
     expect((await db.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n).toBe(1);
+  });
+});
+
+describe('hardening', () => {
+  it('ignores a crafted cookie instead of failing', async () => {
+    await request(app).get('/api/auth/me').set('Cookie', 'session=j:{"a":1}').expect(401);
+  });
+
+  it('never adds demo accounts to a database that already has users', async () => {
+    await db.query('TRUNCATE users, sessions, requests, comments, status_events RESTART IDENTITY CASCADE');
+    await registerCitizen('real@example.com');
+    await seed(db);
+    expect((await db.query('SELECT count(*)::int AS n FROM users')).rows[0].n).toBe(1);
+  });
+
+  it('closes the oldest live stream when a user opens too many', async () => {
+    const server = app.listen(0);
+    try {
+      const base = `http://localhost:${(server.address() as AddressInfo).port}/api`;
+      const login = await fetch(`${base}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'citizen@example.com', password: DEMO_PASSWORD }),
+      });
+      const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+      const open = async () => (await fetch(`${base}/events`, { headers: { cookie } })).body!.getReader();
+      const oldest = await open();
+      await oldest.read();
+      for (let i = 0; i < 5; i++) await (await open()).read();
+      expect((await oldest.read()).done).toBe(true);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

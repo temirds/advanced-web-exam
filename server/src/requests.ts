@@ -79,7 +79,11 @@ export const SELECT = `
   JOIN users a ON a.id = r.author_id
   LEFT JOIN users s ON s.id = r.assignee_id`;
 
-export function requestsRouter(db: Db, hub: Hub, limits: { writes: RequestHandler }): Router {
+export function requestsRouter(
+  db: Db,
+  hub: Hub,
+  limits: { writes: RequestHandler; creations: RequestHandler },
+): Router {
   const router = Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -138,7 +142,7 @@ export function requestsRouter(db: Db, hub: Hub, limits: { writes: RequestHandle
     res.json({ items: rows, total: count.rows[0].total, page: query.page, pageSize: query.pageSize });
   });
 
-  router.post('/', limits.writes, upload.single('photo'), async (req, res) => {
+  router.post('/', limits.creations, upload.single('photo'), async (req, res) => {
     const user = currentUser(req);
     refuseNul(req.body);
     const input = parse(newRequest, req.body);

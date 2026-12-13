@@ -200,15 +200,15 @@ const REPLY: Record<Status, string> = {
 };
 
 /**
- * Adds demo accounts, categories and complaints. Existing accounts are left untouched, and nothing
- * is added once there is at least one request.
+ * Adds demo accounts, categories and complaints to a database that has no users yet.
  */
 export async function seed(pool: Db): Promise<void> {
   await transaction(pool, insertDemoData);
 }
 
 async function insertDemoData(db: PoolClient): Promise<void> {
-  if ((await db.query('SELECT 1 FROM requests LIMIT 1')).rowCount) return;
+  // Demo accounts have a public password, so they never join a database that already has people.
+  if ((await db.query('SELECT 1 FROM users LIMIT 1')).rowCount) return;
   const password = await bcrypt.hash(DEMO_PASSWORD, 10);
   const userId = async (email: string, name: string, role: string): Promise<number> => {
     await db.query(

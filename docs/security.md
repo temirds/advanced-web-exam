@@ -4,7 +4,8 @@
 
 1. Register or log in; the password is compared with a bcrypt hash (cost 10). A new password needs 10+
    characters, both letter cases and a digit, must not contain a common word or the email name, and is at most
-   72 bytes because bcrypt ignores the rest. The email domain must accept mail (DNS MX lookup).
+   72 bytes because bcrypt ignores the rest. The email domain is checked in DNS (MX, or an address record); if DNS
+   itself fails the address is accepted.
 2. The server creates a random 256-bit token, stores only its SHA-256 hash, and sends the token in an
    `httpOnly`, `SameSite=Lax` cookie (`Secure` when `COOKIE_SECURE=true`). A new sign-in replaces the old session.
 3. **Idle limit:** a session ends after `SESSION_IDLE_SECONDS` without an action of the person (60 by default,
@@ -59,11 +60,16 @@ position, and a pixel limit guards against decompression bombs.
 
 ## Abuse limits
 
-Register and login: 30 attempts per address and 10 failures per account in 15 minutes. Creating requests and
-comments: 60 per user in 15 minutes. `X-Forwarded-For` is trusted only when `TRUST_PROXY` says so.
+Login: 30 attempts per address and 10 failures per account in 15 minutes. Registration: 10 per address in 15
+minutes. New requests: 10 per user per hour. Comments: 60 per user in 15 minutes. Live streams: 5 per user and
+500 in total. The database role of the application is not a superuser. `X-Forwarded-For` is trusted only when `TRUST_PROXY` says so.
 
 ## Remaining risks
 
+- Plain HTTP by default: use HTTPS and `COOKIE_SECURE=true` for anything public.
+- Public registration: limits slow down but do not stop someone filling the database from many addresses.
+- There is no way to disable an account or end all sessions of a user.
+- Base images are pinned by tag, not by digest.
 - Registration answers 409 for a taken email, which reveals that an account exists.
 - The per-account limit lets an attacker lock a known account out for 15 minutes.
 - Limits are held in memory and reset on restart.

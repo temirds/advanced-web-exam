@@ -3,9 +3,11 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: cityreq
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-app-only}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
     healthcheck:
       test: pg_isready -h 127.0.0.1 -U postgres
       interval: 3s
@@ -13,9 +15,10 @@ services:
   app:
     build: .
     restart: unless-stopped
-    ports: ['${APP_PORT:-3000}:3000']
+    # Reachable from this computer only; set APP_BIND=0.0.0.0 to open it to the network.
+    ports: ['${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000']
     environment:
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/cityreq
+      DATABASE_URL: postgres://cityreq:${APP_DB_PASSWORD:-local-app-only}@db:5432/cityreq
       SEED_DEMO: ${SEED_DEMO:-false}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-Demo-pass-2026}
       SESSION_IDLE_SECONDS: ${SESSION_IDLE_SECONDS:-60}

@@ -53,12 +53,13 @@ export function IdleGuard({ user }: { user: User }) {
         const me = await api<User>('/auth/me');
         deadline = Date.now() + me.expiresIn * 1000;
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) end();
+        // Once time is up, an unreachable server must not leave personal data on an unattended screen.
+        if ((error instanceof ApiError && error.status === 401) || Date.now() >= deadline) end();
       }
       checking = false;
     }, 1000);
 
-    const events = ['pointerdown', 'pointermove', 'keydown', 'scroll'];
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'];
     events.forEach((name) => window.addEventListener(name, onActivity, { passive: true }));
     return () => {
       clearInterval(timer);

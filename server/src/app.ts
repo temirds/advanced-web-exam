@@ -19,6 +19,8 @@ export interface AppOptions {
   authLimit?: number;
   accountLimit?: number;
   writeLimit?: number;
+  createLimit?: number;
+  registerLimit?: number;
   idleSeconds?: number;
   trustProxy?: number;
   mailDomainCheck?: MailDomainCheck;
@@ -52,6 +54,11 @@ export function createApp(db: Db, options: AppOptions = {}) {
     next(host === req.get('host') ? undefined : forbidden());
   });
 
+  // Personal data must not stay in the browser or a proxy cache after sign-out.
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   app.get('/api/health', async (_req, res) => {
     try {
       await db.query('SELECT 1');
@@ -64,11 +71,6 @@ export function createApp(db: Db, options: AppOptions = {}) {
   const spec = parseYaml(readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8'));
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(spec));
 
-  // Personal data must not stay in the browser or a proxy cache after sign-out.
-  app.use('/api', (_req, res, next) => {
-    res.set('Cache-Control', 'no-store');
-    next();
-  });
   app.use('/api', loadUser(db, idleSeconds));
   app.use(
     '/api/auth',
@@ -77,11 +79,16 @@ export function createApp(db: Db, options: AppOptions = {}) {
       authLimit: options.authLimit ?? 30,
       accountLimit: options.accountLimit ?? 10,
       idleSeconds,
+      registerLimit: options.registerLimit ?? 10,
       mailDomainCheck: options.mailDomainCheck ?? domainAcceptsMail,
     }),
   );
   const writes = limiter(options.writeLimit ?? 60, { keyGenerator: (req) => String(req.user!.id) });
-  app.use('/api/requests', requestsRouter(db, hub, { writes }));
+  const creations = limiter(options.createLimit ?? 10, {
+    windowMs: 60 * 60 * 1000,
+    keyGenerator: (req) => String(req.user!.id),
+  });
+  app.use('/api/requests', requestsRouter(db, hub, { writes, creations }));
   app.use('/api/categories', categoriesRouter(db));
   app.use('/api/users', usersRouter(db));
   app.use('/api/stats', statsRouter(db));

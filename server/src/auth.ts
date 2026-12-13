@@ -27,6 +27,9 @@ const COOKIE = 'session';
 // Absolute lifetime of a session, however active it is.
 const SESSION_MS = 8 * 60 * 60 * 1000;
 // Only the hash is stored, so a leaked database does not leak usable sessions.
+/** cookie-parser can turn a crafted cookie into an object, so anything but a string is ignored. */
+const sessionToken = (req: Request): string | undefined =>
+  typeof req.cookies?.[COOKIE] === 'string' ? req.cookies[COOKIE] : undefined;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export interface Session {
@@ -57,7 +60,7 @@ export async function findSession(db: Db, tokenHash: string, idleSeconds: number
 export function loadUser(db: Db, idleSeconds: number): RequestHandler {
   return async (req, _res, next) => {
     try {
-      const token = req.cookies?.[COOKIE];
+      const token = sessionToken(req);
       const session = token ? await findSession(db, hash(token), idleSeconds) : null;
       if (session) {
         req.user = session.user;
@@ -103,6 +106,7 @@ export function authRouter(
     accountLimit: number;
     mailDomainCheck: MailDomainCheck;
     idleSeconds: number;
+    registerLimit: number;
   },
 ): Router {
   const router = Router();
@@ -130,10 +134,13 @@ export function authRouter(
 
   async function startSession(req: Request, res: Response, userId: number) {
     // Signing in replaces the session this browser already had.
-    const previous = req.cookies?.[COOKIE];
+    const previous = sessionToken(req);
     if (previous) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hash(previous)]);
     const token = randomBytes(32).toString('base64url');
-    await db.query('DELETE FROM sessions WHERE expires_at <= now()');
+    await db.query(
+      'DELETE FROM sessions WHERE expires_at <= now() OR last_activity_at <= now() - make_interval(secs => $1)',
+      [options.idleSeconds],
+    );
     await db.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [
       hash(token),
       userId,
@@ -142,7 +149,7 @@ export function authRouter(
     res.cookie(COOKIE, token, { ...cookie, maxAge: SESSION_MS });
   }
 
-  router.post('/register', perAddress, async (req, res) => {
+  router.post('/register', limiter(options.registerLimit), async (req, res) => {
     const { email, password, name } = parse(registration, req.body);
     if (!(await options.mailDomainCheck(email.split('@')[1]!))) {
       throw new HttpError(400, 'bad_email_domain', 'This email domain cannot receive mail. Check the spelling.');
@@ -173,7 +180,7 @@ export function authRouter(
   });
 
   router.post('/logout', async (req, res) => {
-    const token = req.cookies?.[COOKIE];
+    const token = sessionToken(req);
     if (token) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hash(token)]);
     if (req.user) audit('logout', { userId: req.user.id });
     res.clearCookie(COOKIE, cookie).status(204).end();
@@ -184,7 +191,9 @@ export function authRouter(
   });
 
   // Sent by the client while the person uses the page; loadUser has already extended the session.
-  router.post('/activity', (req, res) => {
+  // The client reports about every 15 seconds; far more than that is not a person.
+  const activity = limiter(300, { keyGenerator: (req) => req.session?.tokenHash ?? 'anonymous' });
+  router.post('/activity', activity, (req, res) => {
     currentUser(req);
     res.status(204).end();
   });
