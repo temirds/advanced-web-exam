@@ -29,7 +29,7 @@ export interface CityRequest {
   updatedAt: string;
 }
 export interface RequestDetail extends CityRequest {
-  history: { from: Status | null; to: Status; actor: string; createdAt: string }[];
+  history: { from: Status | null; to: Status; note: string | null; actor: string; createdAt: string }[];
 }
 export interface Comment {
   id: number;
@@ -48,6 +48,9 @@ export interface Stats {
   byStatus: { status: Status; count: number }[];
   byCategory: { category: string; count: number }[];
   avgResolutionHours: number | null;
+  medianResponseHours: number | null;
+  unassignedOverDay: number;
+  overdue: number;
 }
 
 export const STATUS_LABEL: Record<Status, string> = {

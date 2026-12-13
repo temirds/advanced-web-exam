@@ -33,7 +33,7 @@ a {
   text-underline-offset: 0.15em;
 }
 :focus-visible {
-  outline: 3px solid var(--signal);
+  outline: 3px solid var(--plate);
   outline-offset: 2px;
 }
 
@@ -309,4 +309,19 @@ ol.log .sub {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+.skip {
+  position: absolute;
+  left: -999rem;
+}
+.skip:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+  background: var(--paper);
+  padding: 0.5rem;
+  z-index: 1;
+}
+main:focus {
+  outline: none;
 }

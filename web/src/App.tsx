@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect } from 'react';
-import { Link, Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from './api';
 import { UserContext, useSession, useSignOut } from './auth';
 import Login from './pages/Login';
@@ -16,32 +16,61 @@ const Admin = lazy(() => import('./pages/Admin'));
 function useLiveUpdates() {
   const client = useQueryClient();
   useEffect(() => {
-    const source = new EventSource('/api/events');
+    let source: EventSource;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let dropped = false;
     const refresh = () => {
       for (const key of ['me', 'requests', 'request', 'comments', 'stats']) {
         void client.invalidateQueries({ queryKey: [key] });
       }
     };
-    let dropped = false;
-    source.onmessage = refresh;
-    source.onerror = () => {
-      dropped = true;
-      // An expired session closes the stream for good; asking "me" again leads to the sign-in page.
-      void client.invalidateQueries({ queryKey: ['me'] });
+    const connect = () => {
+      source = new EventSource('/api/events');
+      source.onmessage = refresh;
+      source.onopen = () => {
+        if (dropped) refresh();
+        dropped = false;
+      };
+      source.onerror = () => {
+        dropped = true;
+        // Asking "me" again leads to the sign-in page if the session expired.
+        void client.invalidateQueries({ queryKey: ['me'] });
+        // After an HTTP error (a proxy answering 502) the browser gives up, so start a new stream.
+        if (source.readyState === EventSource.CLOSED) {
+          clearTimeout(retry);
+          retry = setTimeout(connect, 5000);
+        }
+      };
     };
-    source.onopen = () => {
-      if (dropped) refresh();
-      dropped = false;
+    connect();
+    return () => {
+      clearTimeout(retry);
+      source.close();
     };
-    return () => source.close();
   }, [client]);
+}
+
+/** Names the browser tab and moves focus to the new page, as a full page load would. */
+function usePageChange() {
+  const { pathname } = useLocation();
+  const first = useRef(true);
+  useEffect(() => {
+    const name = pathname === '/new' ? 'Report a problem' : pathname === '/admin' ? 'Summary' : 'Requests';
+    document.title = `${pathname.startsWith('/requests/') ? 'Request' : name} - City Requests`;
+    if (!first.current) document.getElementById('content')?.focus();
+    first.current = false;
+  }, [pathname]);
 }
 
 function Shell({ user }: { user: User }) {
   const signOut = useSignOut();
   useLiveUpdates();
+  usePageChange();
   return (
     <UserContext.Provider value={user}>
+      <a className="skip" href="#content">
+        Skip to content
+      </a>
       <header>
         <Link to="/" className="brand">
           City Requests
@@ -60,7 +89,7 @@ function Shell({ user }: { user: User }) {
           Sign out
         </button>
       </header>
-      <main>
+      <main id="content" tabIndex={-1}>
         <Suspense fallback={<p>Loading…</p>}>
           <Routes>
             <Route path="/" element={<RequestList />} />

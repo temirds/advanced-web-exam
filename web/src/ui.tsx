@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { cloneElement, isValidElement, type ReactNode } from 'react';
 import { ApiError, STATUS_LABEL, type Status } from './api';
 
 export const StatusMark = ({ status }: { status: Status }) => (
@@ -19,6 +19,8 @@ export function Problem({ error, retry }: { error: unknown; retry?: () => void }
   );
 }
 
+type Aria = { 'aria-invalid'?: boolean; 'aria-describedby'?: string };
+
 export function Field({
   label,
   name,
@@ -34,8 +36,14 @@ export function Field({
   return (
     <div>
       <label htmlFor={name}>{label}</label>
-      {children}
-      {message && <p className="field-error">{message}</p>}
+      {message && isValidElement<Aria>(children)
+        ? cloneElement(children, { 'aria-invalid': true, 'aria-describedby': `${name}-error` })
+        : children}
+      {message && (
+        <p className="field-error" id={`${name}-error`} role="alert">
+          {message}
+        </p>
+      )}
     </div>
   );
 }

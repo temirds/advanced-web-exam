@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser } from '@playwright/test';
 
 async function signIn(browser: Browser, email: string) {
@@ -42,4 +43,16 @@ test('registration explains the password rules and works on a phone screen', asy
   await expect(page.getByText('The passwords do not match.')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Password rules' })).toContainText('At least 10 characters: not yet');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test('the main pages have no detectable accessibility violations', async ({ browser }) => {
+  const page = await signIn(browser, 'admin@example.com');
+  const check = async () => expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await check();
+  await page.getByRole('table').getByRole('link').first().click();
+  await expect(page.getByRole('heading', { name: 'History' })).toBeVisible();
+  await check();
+  await page.getByRole('link', { name: 'Manage' }).click();
+  await expect(page.getByRole('heading', { name: 'People and roles' })).toBeVisible();
+  await check();
 });

@@ -11,11 +11,16 @@ export function useUser(): User {
 }
 
 export function useSession() {
+  const client = useQueryClient();
   return useQuery({
     queryKey: ['me'],
     queryFn: () =>
       api<User>('/auth/me').catch((error) => {
-        if (error instanceof ApiError && error.status === 401) return null;
+        if (error instanceof ApiError && error.status === 401) {
+          // Cached lists belong to whoever was signed in before.
+          client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
+          return null;
+        }
         throw error;
       }),
   });
