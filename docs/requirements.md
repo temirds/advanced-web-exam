@@ -29,7 +29,8 @@ work from any computer or phone, and everyone sees the same current state.
 
 ## Non-functional requirements
 
-- p95 of the request list under 200 ms with 100 000 requests (see performance.md).
+- p95 of the request list under 200 ms with 100 000 requests and one client at a time. With 20 concurrent
+  clients this is not met yet (see performance.md).
 - Usable on a 390 px wide screen and with a keyboard only.
 - Passwords are stored only as bcrypt hashes.
 - One command starts the whole system.

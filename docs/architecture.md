@@ -51,7 +51,7 @@ erDiagram
 ```
 
 Constraints live in `server/migrations/001_init.sql` (unique email and category, checked role, status and
-lengths, foreign keys); indexes in `002_indexes.sql`.
+lengths, foreign keys); indexes in `002_indexes.sql`; audit notes, further checks and filter indexes in `003_workflow.sql`.
 
 ## Status flow
 
@@ -88,6 +88,6 @@ event → browsers of the author and staff refetch.
 - Database down: health returns 503, requests return 500 with the common error shape.
 - Database restart: the pool drops broken connections and opens new ones; containers restart unless stopped.
 - Lost event stream: the client reconnects and refetches everything it shows.
-- Concurrent changes: row lock for status, conditional update for taking a request.
+- Concurrent changes: a row lock (`SELECT ... FOR UPDATE`) for status changes and for taking a request.
 - Serverless would not suit the long-lived event stream; scaling out would need a shared channel such as
   PostgreSQL `LISTEN/NOTIFY` or Redis for the hub.

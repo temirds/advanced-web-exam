@@ -11,14 +11,15 @@
 
 ## Authorization
 
-| Action                   | citizen  | staff               | admin                   |
-| ------------------------ | -------- | ------------------- | ----------------------- |
-| Create a request         | yes      | yes                 | yes                     |
-| Read and comment         | own only | all                 | all                     |
-| Take a free request      | no       | yes                 | assigns anyone on staff |
-| Change status            | no       | if assigned to them | yes                     |
-| Summary                  | no       | yes                 | yes                     |
-| Categories, users, roles | no       | no                  | yes                     |
+| Action                      | citizen  | staff               | admin                   |
+| --------------------------- | -------- | ------------------- | ----------------------- |
+| Create a request            | yes      | yes                 | yes                     |
+| Read and comment            | own only | all                 | all                     |
+| Take a free request         | no       | yes                 | assigns anyone on staff |
+| Change status               | no       | if assigned to them | yes                     |
+| Reopen own resolved request | yes      | if assigned to them | yes                     |
+| Summary                     | no       | yes                 | yes                     |
+| Categories, users, roles    | no       | no                  | yes                     |
 
 Checks are made on the server; hiding buttons in the client is only convenience.
 
@@ -59,5 +60,4 @@ comments: 60 per user in 15 minutes. `X-Forwarded-For` is trusted only when `TRU
 - The per-account limit lets an attacker lock a known account out for 15 minutes.
 - Limits are held in memory and reset on restart.
 
-Mailboxes are not confirmed by letter, no account lockout beyond the per-IP rate limit, no alerting, and demo credentials are
-public when seeding is on.
+- Mailboxes are not confirmed by letter, there is no alerting, and demo credentials are public when seeding is on.
