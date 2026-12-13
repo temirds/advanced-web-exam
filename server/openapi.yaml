@@ -1,0 +1,171 @@
+openapi: 3.0.3
+info:
+  title: City Requests API
+  version: 1.0.0
+  description: |
+    Authentication is an httpOnly `session` cookie set by register/login.
+    Every error has the shape `{ "error": { "code", "message", "details"? } }`.
+    Citizens can access only their own requests (others return 404).
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: session }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: integer } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: validation_error }
+            message: { type: string }
+            details: { type: array, items: { type: object } }
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: citizen@example.com }
+        password: { type: string, minLength: 8, maxLength: 72, example: demo-password }
+    Status: { type: string, enum: [new, in_progress, resolved, rejected] }
+    District: { type: string, enum: [Almaly, Alatau, Auezov, Bostandyk, Medeu, Nauryzbai, Turksib, Zhetysu] }
+    Request:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        title: { type: string, example: Deep pothole in the right lane }
+        description: { type: string }
+        address: { type: string, example: Abai Ave 52 }
+        district: { $ref: '#/components/schemas/District' }
+        status: { $ref: '#/components/schemas/Status' }
+        categoryId: { type: integer }
+        category: { type: string }
+        authorId: { type: integer }
+        author: { type: string }
+        assigneeId: { type: integer, nullable: true }
+        assignee: { type: string, nullable: true }
+        hasPhoto: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+security:
+  - session: []
+paths:
+  /api/health:
+    get:
+      summary: Liveness and database check
+      security: []
+      responses: { '200': { description: OK }, '503': { description: Database unavailable } }
+  /api/auth/register:
+    post:
+      summary: Create a citizen account and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/Credentials' }
+                - { type: object, required: [name], properties: { name: { type: string } } }
+      responses: { '201': { description: Created }, '400': { description: Invalid input }, '409': { description: Email taken }, '429': { description: Too many attempts } }
+  /api/auth/login:
+    post:
+      summary: Sign in
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } } }
+      responses: { '200': { description: Signed in }, '401': { description: Wrong email or password }, '429': { description: Too many attempts } }
+  /api/auth/logout:
+    post: { summary: End the session, responses: { '204': { description: Signed out } } }
+  /api/auth/me:
+    get: { summary: Current user, responses: { '200': { description: OK }, '401': { description: Not signed in } } }
+  /api/requests:
+    get:
+      summary: List requests with search, filters and pagination
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Searches title and address }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/Status' } }
+        - { name: district, in: query, schema: { $ref: '#/components/schemas/District' } }
+        - { name: category, in: query, schema: { type: integer } }
+        - { name: mine, in: query, schema: { type: boolean }, description: Staff only - assigned to me }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200':
+          description: Page of requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Request' } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+    post:
+      summary: Create a request
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, description, address, district, categoryId]
+              properties:
+                title: { type: string, minLength: 5, maxLength: 120 }
+                description: { type: string, minLength: 10, maxLength: 2000 }
+                address: { type: string, minLength: 3, maxLength: 200 }
+                district: { $ref: '#/components/schemas/District' }
+                categoryId: { type: integer }
+                photo: { type: string, format: binary, description: JPEG, PNG or WebP up to 2 MB }
+      responses: { '201': { description: Created }, '400': { description: Invalid input }, '413': { description: Photo too large } }
+  /api/requests/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get: { summary: One request with its status history, responses: { '200': { description: OK }, '404': { description: Not found } } }
+  /api/requests/{id}/photo:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get: { summary: The attached photo, responses: { '200': { description: Image }, '404': { description: Not found } } }
+  /api/requests/{id}/status:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    patch:
+      summary: Change status (assigned staff or admin)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { $ref: '#/components/schemas/Status' } } } } } }
+      responses: { '200': { description: Updated }, '403': { description: Not allowed }, '409': { description: Transition not allowed } }
+  /api/requests/{id}/assignee:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    put:
+      summary: Take a request (staff) or assign it (admin)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [assigneeId], properties: { assigneeId: { type: integer, nullable: true } } } } } }
+      responses: { '200': { description: Updated }, '403': { description: Not allowed }, '409': { description: Already taken } }
+  /api/requests/{id}/comments:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get: { summary: Comments of a request, responses: { '200': { description: OK } } }
+    post:
+      summary: Add a comment
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, maxLength: 1000 } } } } } }
+      responses: { '201': { description: Created }, '404': { description: Not found } }
+  /api/categories:
+    get: { summary: List categories, responses: { '200': { description: OK } } }
+    post:
+      summary: Create a category (admin)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string } } } } } }
+      responses: { '201': { description: Created }, '409': { description: Already exists } }
+  /api/categories/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    patch:
+      summary: Enable or disable a category (admin)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { active: { type: boolean } } } } } }
+      responses: { '200': { description: Updated } }
+  /api/users:
+    get: { summary: List users (admin), responses: { '200': { description: OK }, '403': { description: Not allowed } } }
+  /api/users/{id}/role:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    patch:
+      summary: Change a user's role (admin)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { role: { type: string, enum: [citizen, staff, admin] } } } } } }
+      responses: { '200': { description: Updated }, '409': { description: Own role cannot be changed } }
+  /api/stats:
+    get: { summary: Counts by status and category, average resolution time (staff, admin), responses: { '200': { description: OK } } }
+  /api/events:
+    get:
+      summary: Server-Sent Events stream of request changes the user may see
+      responses: { '200': { description: text/event-stream } }
