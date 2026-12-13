@@ -5,6 +5,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import type { Db } from './db.js';
 import { forbidden, HttpError, parse } from './errors.js';
+import { passwordProblems, type MailDomainCheck } from './policy.js';
 
 export type Role = 'citizen' | 'staff' | 'admin';
 export interface User {
@@ -57,13 +58,20 @@ export function requireRole(...roles: Role[]): RequestHandler {
   };
 }
 
-const credentials = z.object({
-  email: z.string().trim().toLowerCase().email().max(200),
-  password: z.string().min(8).max(72),
+const email = z.string().trim().toLowerCase().email().max(200);
+// Signing in only needs the values; the strength rules apply when an account is created.
+const credentials = z.object({ email, password: z.string().min(1).max(200) });
+const registration = credentials.extend({ name: z.string().trim().min(2).max(80) }).superRefine((input, context) => {
+  const problems = passwordProblems(input.password, input.email);
+  if (problems.length) {
+    context.addIssue({ code: 'custom', path: ['password'], message: `The password needs: ${problems.join(', ')}` });
+  }
 });
-const registration = credentials.extend({ name: z.string().trim().min(2).max(80) });
 
-export function authRouter(db: Db, options: { secureCookie: boolean; authLimit: number }): Router {
+export function authRouter(
+  db: Db,
+  options: { secureCookie: boolean; authLimit: number; mailDomainCheck: MailDomainCheck },
+): Router {
   const router = Router();
   const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -89,6 +97,9 @@ export function authRouter(db: Db, options: { secureCookie: boolean; authLimit: 
 
   router.post('/register', limiter, async (req, res) => {
     const { email, password, name } = parse(registration, req.body);
+    if (!(await options.mailDomainCheck(email.split('@')[1]!))) {
+      throw new HttpError(400, 'bad_email_domain', 'This email domain cannot receive mail. Check the spelling.');
+    }
     const { rows } = await db.query(
       `INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
        ON CONFLICT (email) DO NOTHING RETURNING id, email, name, role`,

@@ -10,11 +10,13 @@ import { authRouter, loadUser } from './auth.js';
 import type { Db } from './db.js';
 import { errorHandler, forbidden, notFound } from './errors.js';
 import { createHub } from './events.js';
+import { domainAcceptsMail, type MailDomainCheck } from './policy.js';
 import { requestsRouter } from './requests.js';
 
 export interface AppOptions {
   secureCookie?: boolean;
   authLimit?: number;
+  mailDomainCheck?: MailDomainCheck;
 }
 
 export function createApp(db: Db, options: AppOptions = {}) {
@@ -54,7 +56,11 @@ export function createApp(db: Db, options: AppOptions = {}) {
   app.use('/api', loadUser(db));
   app.use(
     '/api/auth',
-    authRouter(db, { secureCookie: options.secureCookie ?? false, authLimit: options.authLimit ?? 30 }),
+    authRouter(db, {
+      secureCookie: options.secureCookie ?? false,
+      authLimit: options.authLimit ?? 30,
+      mailDomainCheck: options.mailDomainCheck ?? domainAcceptsMail,
+    }),
   );
   app.use('/api/requests', requestsRouter(db, hub));
   app.use('/api/categories', categoriesRouter(db));
