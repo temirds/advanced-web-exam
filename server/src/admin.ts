@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { audit } from './audit.js';
 import { currentUser, requireRole } from './auth.js';
 import { transaction, type Db } from './db.js';
 import { OVERDUE_HOURS } from './requests.js';
@@ -75,6 +76,7 @@ export function usersRouter(db: Db): Router {
       }
       return updated.rows;
     });
+    audit('role_changed', { userId: id, role, by: currentUser(req).id });
     res.json(rows[0]);
   });
 

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from './api';
+import { IdleGuard } from './IdleGuard';
 import { UserContext, useSession, useSignOut } from './auth';
 import Login from './pages/Login';
 import NewRequest from './pages/NewRequest';
@@ -68,6 +69,7 @@ function Shell({ user }: { user: User }) {
   usePageChange();
   return (
     <UserContext.Provider value={user}>
+      <IdleGuard user={user} />
       <a className="skip" href="#content">
         Skip to content
       </a>

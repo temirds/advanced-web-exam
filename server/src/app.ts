@@ -6,7 +6,7 @@ import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 import { parse as parseYaml } from 'yaml';
 import { categoriesRouter, statsRouter, usersRouter } from './admin.js';
-import { authRouter, loadUser } from './auth.js';
+import { authRouter, findSession, loadUser } from './auth.js';
 import type { Db } from './db.js';
 import { errorHandler, forbidden, notFound, refuseNul } from './errors.js';
 import { createHub } from './events.js';
@@ -19,13 +19,15 @@ export interface AppOptions {
   authLimit?: number;
   accountLimit?: number;
   writeLimit?: number;
+  idleSeconds?: number;
   trustProxy?: number;
   mailDomainCheck?: MailDomainCheck;
 }
 
 export function createApp(db: Db, options: AppOptions = {}) {
   const app = express();
-  const hub = createHub();
+  const idleSeconds = options.idleSeconds ?? 60;
+  const hub = createHub(async (tokenHash) => (await findSession(db, tokenHash, idleSeconds))?.user ?? null);
   // X-Forwarded-For is believed only for this many proxies; otherwise a client could invent its address.
   app.set('trust proxy', options.trustProxy ?? 0);
   // upgrade-insecure-requests would break plain-HTTP local demos opened by IP.
@@ -62,13 +64,19 @@ export function createApp(db: Db, options: AppOptions = {}) {
   const spec = parseYaml(readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8'));
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(spec));
 
-  app.use('/api', loadUser(db));
+  // Personal data must not stay in the browser or a proxy cache after sign-out.
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  app.use('/api', loadUser(db, idleSeconds));
   app.use(
     '/api/auth',
     authRouter(db, {
       secureCookie: options.secureCookie ?? false,
       authLimit: options.authLimit ?? 30,
       accountLimit: options.accountLimit ?? 10,
+      idleSeconds,
       mailDomainCheck: options.mailDomainCheck ?? domainAcceptsMail,
     }),
   );

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, type User } from '../api';
+import { IDLE_NOTICE } from '../IdleGuard';
 import { passwordChecks } from '../password';
 import { Field, Problem } from '../ui';
 
@@ -11,6 +12,8 @@ export default function Login() {
   const [repeat, setRepeat] = useState('');
   const [shown, setShown] = useState(false);
   const client = useQueryClient();
+  const [idle] = useState(() => sessionStorage.getItem(IDLE_NOTICE) !== null);
+  useEffect(() => sessionStorage.removeItem(IDLE_NOTICE), []);
   const submit = useMutation({
     mutationFn: (body: object) => api<User>(`/auth/${mode}`, { method: 'POST', body }),
     onSuccess: (user) => client.setQueryData(['me'], user),
@@ -25,6 +28,11 @@ export default function Login() {
   return (
     <>
       <h1>City Requests</h1>
+      {idle && (
+        <p className="problem" role="status">
+          You were signed out after a period of inactivity. Please sign in again.
+        </p>
+      )}
       <p>Report a broken street light, a pothole or uncollected waste, and follow it until it is fixed.</p>
       <h2>{registering ? 'Create an account' : 'Sign in'}</h2>
       <form className="stack" onSubmit={onSubmit}>

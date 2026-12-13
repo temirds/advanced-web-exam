@@ -21,6 +21,8 @@ Demo accounts, created in an empty database while `SEED_DEMO=true` (password `De
 | staff@example.com   | staff   |
 | admin@example.com   | admin   |
 
+A session ends after 60 seconds without activity (`SESSION_IDLE_SECONDS`), to demonstrate the expiry.
+
 These are public test credentials, so seeding is off by default. For a real installation start without it and
 create the first administrator:
 

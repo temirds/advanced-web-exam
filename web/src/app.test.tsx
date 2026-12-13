@@ -13,7 +13,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const show = (page: ReactNode) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <UserContext.Provider value={{ id: 1, name: 'A', email: 'a@example.com', role: 'citizen' }}>
+      <UserContext.Provider
+        value={{ id: 1, name: 'A', email: 'a@example.com', role: 'citizen', idleSeconds: 60, expiresIn: 60 }}
+      >
         <MemoryRouter>{page}</MemoryRouter>
       </UserContext.Provider>
     </QueryClientProvider>,

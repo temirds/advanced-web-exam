@@ -5,9 +5,17 @@
 1. Register or log in; the password is compared with a bcrypt hash (cost 10). A new password needs 10+
    characters, both letter cases and a digit, must not contain a common word or the email name, and is at most
    72 bytes because bcrypt ignores the rest. The email domain must accept mail (DNS MX lookup).
-2. The server creates a random 256-bit token, stores only its SHA-256 hash with a 7-day expiry, and sends the
-   token in an `httpOnly`, `SameSite=Lax` cookie (`Secure` when `COOKIE_SECURE=true`).
-3. Every API call resolves the cookie to a user. Logout deletes the session.
+2. The server creates a random 256-bit token, stores only its SHA-256 hash, and sends the token in an
+   `httpOnly`, `SameSite=Lax` cookie (`Secure` when `COOKIE_SECURE=true`). A new sign-in replaces the old session.
+3. **Idle limit:** a session ends after `SESSION_IDLE_SECONDS` without an action of the person (60 by default,
+   for demonstration; about 900 suits daily use). It also ends after 8 hours however active it is, and at logout.
+4. Only write requests count as actions. Page loads and live refetches do not, so an unattended screen cannot
+   keep itself signed in. The client reports use of the page with `POST /api/auth/activity`, warns 20 seconds
+   before the limit (WCAG 2.2.1) and leaves the page when the server has ended the session.
+5. The live event stream re-reads the session before every message, so expiry, logout and role changes apply to it.
+6. API responses are sent with `Cache-Control: no-store`.
+
+This is a server session, not a JWT: there is no self-contained token that stays valid after it is revoked.
 
 ## Authorization
 
@@ -35,7 +43,7 @@ Checks are made on the server; hiding buttons in the client is only convenience.
 | A06 Vulnerable components   | Lock file, `npm audit` in CI                                                                           |
 | A07 Authentication failures | Limits per address and per account; login answers and times alike for unknown email and wrong password |
 | A08 Integrity failures      | `npm ci` from the lock file                                                                            |
-| A09 Logging and monitoring  | Server errors are logged; no alerting (limitation)                                                     |
+| A09 Logging and monitoring  | Sign-ins, failures, limits and role changes are logged as JSON; no alerting                            |
 | A10 SSRF                    | Only a DNS lookup of the email domain at registration; no URL from a user is fetched                   |
 
 ## CSRF and CORS

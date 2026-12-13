@@ -36,6 +36,7 @@ Throughput of the newest page with 20 clients rose from 31 to 187 requests per s
 
 ## Trade-offs and next bottlenecks
 
+- Nothing is cached by the browser (`no-store`), trading repeat downloads of photos for privacy on shared computers.
 - Indexes use disk space and slow down writes; writes are rare compared with reads here.
 - The total for the pager (`count(*)`, 17 ms) is now far more expensive than fetching the page (0.4 ms). Keyset
   pagination or an estimated total would remove it.

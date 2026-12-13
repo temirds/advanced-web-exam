@@ -307,3 +307,32 @@ describe('workflow and limits', () => {
     }
   });
 });
+
+describe('idle sessions', () => {
+  const age = (seconds: number) =>
+    db.query('UPDATE sessions SET last_activity_at = now() - make_interval(secs => $1)', [seconds]);
+
+  it('ends a session after a minute without any action', async () => {
+    const agent = await signIn('citizen@example.com');
+    await age(61);
+    await agent.get('/api/auth/me').expect(401);
+    await agent.post('/api/auth/activity').expect(401);
+  });
+
+  it('is extended by actions of the person, not by reading', async () => {
+    const agent = await signIn('citizen@example.com');
+    await age(50);
+    const me = await agent.get('/api/requests').then(() => agent.get('/api/auth/me').expect(200));
+    expect(me.body.expiresIn).toBeLessThanOrEqual(10);
+    await agent.post('/api/auth/activity').expect(204);
+    expect((await agent.get('/api/auth/me')).body.expiresIn).toBeGreaterThan(55);
+  });
+
+  it('forbids caching and replaces the previous session on a new sign-in', async () => {
+    const agent = await signIn('citizen@example.com');
+    const response = await agent.get('/api/auth/me').expect(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    await agent.post('/api/auth/login').send({ email: 'staff@example.com', password: DEMO_PASSWORD }).expect(200);
+    expect((await db.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n).toBe(1);
+  });
+});

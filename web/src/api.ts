@@ -5,6 +5,8 @@ export interface User {
   email: string;
   name: string;
   role: Role;
+  idleSeconds: number;
+  expiresIn: number;
 }
 export interface Category {
   id: number;

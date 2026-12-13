@@ -181,7 +181,7 @@ export function requestsRouter(db: Db, hub: Hub, limits: { writes: RequestHandle
     const found = await findVisible(req);
     const { rows } = await db.query('SELECT photo, photo_type FROM requests WHERE id = $1', [found.id]);
     if (!rows[0]?.photo) throw notFound();
-    res.set('Cache-Control', 'private, max-age=86400').type(rows[0].photo_type).send(rows[0].photo);
+    res.type(rows[0].photo_type).send(rows[0].photo);
   });
 
   router.patch('/:id/status', async (req, res) => {

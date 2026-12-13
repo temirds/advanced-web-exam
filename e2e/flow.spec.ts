@@ -68,3 +68,13 @@ test('the main pages have no detectable accessibility violations', async ({ brow
   await expect(page.getByRole('heading', { name: 'People and roles' })).toBeVisible();
   await check();
 });
+
+test('an idle session is warned about and then signed out', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const page = await signIn(browser, 'citizen@example.com');
+  await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 50_000 });
+  await page.getByRole('button', { name: 'Stay signed in' }).click();
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  // Now nobody touches the page.
+  await expect(page.getByText('signed out after a period of inactivity')).toBeVisible({ timeout: 75_000 });
+});

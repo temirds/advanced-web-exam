@@ -18,6 +18,7 @@ services:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/cityreq
       SEED_DEMO: ${SEED_DEMO:-false}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-Demo-pass-2026}
+      SESSION_IDLE_SECONDS: ${SESSION_IDLE_SECONDS:-60}
       TRUST_PROXY: ${TRUST_PROXY:-0}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     depends_on:

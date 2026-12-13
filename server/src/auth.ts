@@ -4,6 +4,7 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import { z } from 'zod';
 import type { Db } from './db.js';
 import { forbidden, HttpError, parse } from './errors.js';
+import { audit } from './audit.js';
 import { limiter } from './limits.js';
 import { passwordProblems, type MailDomainCheck } from './policy.js';
 
@@ -18,26 +19,52 @@ export interface User {
 declare module 'express-serve-static-core' {
   interface Request {
     user?: User;
+    session?: Session;
   }
 }
 
 const COOKIE = 'session';
-const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+// Absolute lifetime of a session, however active it is.
+const SESSION_MS = 8 * 60 * 60 * 1000;
 // Only the hash is stored, so a leaked database does not leak usable sessions.
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** Attaches req.user when the session cookie is valid. */
-export function loadUser(db: Db): RequestHandler {
+export interface Session {
+  user: User;
+  tokenHash: string;
+  /** Seconds left before the idle limit ends the session. */
+  expiresIn: number;
+}
+
+export async function findSession(db: Db, tokenHash: string, idleSeconds: number): Promise<Session | null> {
+  const { rows } = await db.query(
+    `SELECT u.id, u.email, u.name, u.role,
+            greatest(0, ceil(extract(epoch FROM s.last_activity_at + make_interval(secs => $2) - now())))::int AS left
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1 AND s.expires_at > now()
+       AND s.last_activity_at > now() - make_interval(secs => $2)`,
+    [tokenHash, idleSeconds],
+  );
+  if (!rows[0]) return null;
+  const { left, ...user } = rows[0];
+  return { user, tokenHash, expiresIn: left };
+}
+
+/**
+ * Attaches req.user when the session is valid. Reading does not extend it: the client refetches by itself
+ * after live events, and that must not keep an abandoned screen signed in. Writes are actions of a person.
+ */
+export function loadUser(db: Db, idleSeconds: number): RequestHandler {
   return async (req, _res, next) => {
     try {
       const token = req.cookies?.[COOKIE];
-      if (token) {
-        const { rows } = await db.query(
-          `SELECT u.id, u.email, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
-           WHERE s.token_hash = $1 AND s.expires_at > now()`,
-          [hash(token)],
-        );
-        req.user = rows[0];
+      const session = token ? await findSession(db, hash(token), idleSeconds) : null;
+      if (session) {
+        req.user = session.user;
+        req.session = session;
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+          await db.query('UPDATE sessions SET last_activity_at = now() WHERE token_hash = $1', [session.tokenHash]);
+        }
       }
       next();
     } catch (error) {
@@ -70,7 +97,13 @@ const registration = credentials.extend({ name: z.string().trim().min(2).max(80)
 
 export function authRouter(
   db: Db,
-  options: { secureCookie: boolean; authLimit: number; accountLimit: number; mailDomainCheck: MailDomainCheck },
+  options: {
+    secureCookie: boolean;
+    authLimit: number;
+    accountLimit: number;
+    mailDomainCheck: MailDomainCheck;
+    idleSeconds: number;
+  },
 ): Router {
   const router = Router();
   const dummyHash = bcrypt.hashSync(randomBytes(16).toString('hex'), 10);
@@ -85,7 +118,20 @@ export function authRouter(
   });
   const cookie = { httpOnly: true, sameSite: 'lax', secure: options.secureCookie, path: '/' } as const;
 
-  async function startSession(res: Response, userId: number) {
+  /** What the client needs to know about the signed-in person and how long they may stay idle. */
+  const profile = (user: User, expiresIn = options.idleSeconds) => ({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    idleSeconds: options.idleSeconds,
+    expiresIn,
+  });
+
+  async function startSession(req: Request, res: Response, userId: number) {
+    // Signing in replaces the session this browser already had.
+    const previous = req.cookies?.[COOKIE];
+    if (previous) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hash(previous)]);
     const token = randomBytes(32).toString('base64url');
     await db.query('DELETE FROM sessions WHERE expires_at <= now()');
     await db.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [
@@ -107,8 +153,9 @@ export function authRouter(
       [email, name, await bcrypt.hash(password, 10)],
     );
     if (!rows[0]) throw new HttpError(409, 'email_taken', 'An account with this email already exists');
-    await startSession(res, rows[0].id);
-    res.status(201).json(rows[0]);
+    await startSession(req, res, rows[0].id);
+    audit('registered', { userId: rows[0].id, ip: req.ip });
+    res.status(201).json(profile(rows[0]));
   });
 
   router.post('/login', perAddress, perAccount, async (req, res) => {
@@ -117,20 +164,29 @@ export function authRouter(
     const user = rows[0];
     const matches = await bcrypt.compare(password, user?.password_hash ?? dummyHash);
     if (!user || !matches) {
+      audit('login_failed', { email, ip: req.ip });
       throw new HttpError(401, 'bad_credentials', 'Wrong email or password');
     }
-    await startSession(res, user.id);
-    res.json({ id: user.id, email: user.email, name: user.name, role: user.role });
+    await startSession(req, res, user.id);
+    audit('login', { userId: user.id, ip: req.ip });
+    res.json(profile(user));
   });
 
   router.post('/logout', async (req, res) => {
     const token = req.cookies?.[COOKIE];
     if (token) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hash(token)]);
+    if (req.user) audit('logout', { userId: req.user.id });
     res.clearCookie(COOKIE, cookie).status(204).end();
   });
 
   router.get('/me', (req, res) => {
-    res.json(currentUser(req));
+    res.json(profile(currentUser(req), req.session!.expiresIn));
+  });
+
+  // Sent by the client while the person uses the page; loadUser has already extended the session.
+  router.post('/activity', (req, res) => {
+    currentUser(req);
+    res.status(204).end();
   });
 
   return router;

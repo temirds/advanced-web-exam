@@ -2,10 +2,16 @@ openapi: 3.0.3
 info:
   title: City Requests API
   version: 1.0.0
-  description: |
+  description: >
     Authentication is an httpOnly `session` cookie set by register/login.
+
     Every error has the shape `{ "error": { "code", "message", "details"? } }`.
+
     Citizens can access only their own requests (others return 404).
+
+
+    A session ends after SESSION_IDLE_SECONDS (default 60) without a write request; reading does not extend
+    it.
 components:
   securitySchemes:
     session:
@@ -124,6 +130,11 @@ components:
             - citizen
             - staff
             - admin
+        idleSeconds:
+          type: integer
+        expiresIn:
+          type: integer
+          description: Seconds left before the idle limit
     Category:
       type: object
       properties:
@@ -297,12 +308,7 @@ paths:
       responses:
         '204':
           description: Signed out
-        '401':
-          description: Not signed in
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+      security: []
   /api/auth/me:
     get:
       summary: Current user
@@ -895,3 +901,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/auth/activity:
+    post:
+      summary: 'Extend the session: the person is using the page'
+      responses:
+        '204':
+          description: Extended
+        '401':
+          description: Not signed in or idle for too long

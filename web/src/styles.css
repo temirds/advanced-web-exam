@@ -325,3 +325,17 @@ ol.log .sub {
 main:focus {
   outline: none;
 }
+
+.idle {
+  position: fixed;
+  inset: auto 1rem 1rem 1rem;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  max-width: 40rem;
+  padding: 1rem;
+  background: var(--signal);
+  border: 3px solid var(--ink);
+}
