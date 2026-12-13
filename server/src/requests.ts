@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
 import multer from 'multer';
+import sharp from 'sharp';
 import { z } from 'zod';
 import { currentUser, requireRole, type User } from './auth.js';
 import { transaction, type Db } from './db.js';
@@ -33,6 +34,16 @@ export function detectImage(data: Buffer): string | null {
   if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
   if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
+}
+
+/** Re-encodes the image in its own format, which drops EXIF data such as the GPS position. */
+export async function cleanImage(data: Buffer): Promise<Buffer> {
+  try {
+    // rotate() applies the camera orientation before that information is removed.
+    return await sharp(data, { limitInputPixels: 40_000_000 }).rotate().toBuffer();
+  } catch {
+    throw new HttpError(400, 'bad_photo', 'The photo is damaged or too large in pixels');
+  }
 }
 
 const newRequest = z.object({
@@ -121,22 +132,15 @@ export function requestsRouter(db: Db, hub: Hub): Router {
     const photoType = req.file ? detectImage(req.file.buffer) : null;
     if (req.file && !photoType) throw new HttpError(400, 'bad_photo', 'Photo must be a JPEG, PNG or WebP image');
 
+    const photo = req.file ? await cleanImage(req.file.buffer) : null;
+
     const id = await transaction(db, async (client) => {
       const category = await client.query('SELECT 1 FROM categories WHERE id = $1 AND active', [input.categoryId]);
       if (!category.rowCount) throw new HttpError(400, 'bad_category', 'This category is not available');
       const { rows } = await client.query(
         `INSERT INTO requests (title, description, address, district, category_id, author_id, photo, photo_type)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-        [
-          input.title,
-          input.description,
-          input.address,
-          input.district,
-          input.categoryId,
-          user.id,
-          req.file?.buffer ?? null,
-          photoType,
-        ],
+        [input.title, input.description, input.address, input.district, input.categoryId, user.id, photo, photoType],
       );
       await client.query(`INSERT INTO status_events (request_id, actor_id, to_status) VALUES ($1,$2,'new')`, [
         rows[0].id,
