@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { currentUser, requireRole, type User } from './auth.js';
 import { transaction, type Db } from './db.js';
-import { forbidden, HttpError, idParam, notFound, parse } from './errors.js';
+import { forbidden, HttpError, idParam, notFound, parse, refuseNul } from './errors.js';
 import type { Hub } from './events.js';
 
 export const STATUSES = ['new', 'in_progress', 'resolved', 'rejected'] as const;
@@ -67,7 +67,7 @@ const listQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-const SELECT = `
+export const SELECT = `
   SELECT r.id, r.title, r.description, r.address, r.district, r.status,
          r.category_id AS "categoryId", c.name AS category,
          r.author_id AS "authorId", a.name AS author,
@@ -140,6 +140,7 @@ export function requestsRouter(db: Db, hub: Hub, limits: { writes: RequestHandle
 
   router.post('/', limits.writes, upload.single('photo'), async (req, res) => {
     const user = currentUser(req);
+    refuseNul(req.body);
     const input = parse(newRequest, req.body);
     const photoType = req.file ? detectImage(req.file.buffer) : null;
     if (req.file && !photoType) throw new HttpError(400, 'bad_photo', 'Photo must be a JPEG, PNG or WebP image');
@@ -212,6 +213,20 @@ export function requestsRouter(db: Db, hub: Hub, limits: { writes: RequestHandle
         'INSERT INTO status_events (request_id, actor_id, from_status, to_status, note) VALUES ($1,$2,$3,$4,$5)',
         [id, user.id, row.status, status, note || null],
       );
+      if (reopening && row.assignee_id !== null) {
+        const released = await client.query(
+          `UPDATE requests SET assignee_id = NULL WHERE id = $1
+           AND NOT EXISTS (SELECT 1 FROM users WHERE id = $2 AND role IN ('staff','admin'))`,
+          [id, row.assignee_id],
+        );
+        if (released.rowCount) {
+          await client.query(
+            `INSERT INTO status_events (request_id, actor_id, from_status, to_status, note)
+             VALUES ($1,$2,$3,$3,'Unassigned: no longer on staff')`,
+            [id, user.id, status],
+          );
+        }
+      }
       return row.author_id as number;
     });
 

@@ -1,4 +1,6 @@
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import SwaggerParser from '@apidevtools/swagger-parser';
 import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -55,6 +57,10 @@ beforeEach(async () => {
 afterAll(() => db.end());
 
 describe('rules', () => {
+  it('ships a valid OpenAPI document', async () => {
+    await SwaggerParser.validate(fileURLToPath(new URL('../openapi.yaml', import.meta.url)));
+  });
+
   it('allows only the documented status transitions', () => {
     expect(canTransition('new', 'in_progress')).toBe(true);
     expect(canTransition('resolved', 'in_progress')).toBe(true);
@@ -243,12 +249,26 @@ describe('workflow and limits', () => {
     expect(after.history.at(-1).note).toBe('Unassigned after a role change');
   });
 
+  it('does not leave a reopened request with someone no longer on staff', async () => {
+    const admin = await signIn('admin@example.com');
+    const citizen = await signIn('citizen@example.com');
+    const resolved = (await admin.get('/api/requests?status=resolved&pageSize=100')).body.items;
+    const own = resolved.find((r: { author: string }) => r.author === 'Aigerim Citizen');
+    await admin.patch(`/api/users/${own.assigneeId}/role`).send({ role: 'citizen' }).expect(200);
+    const reopened = await citizen.patch(`/api/requests/${own.id}/status`).send({ status: 'in_progress' }).expect(200);
+    expect(reopened.body.assigneeId).toBeNull();
+  });
+
   it('reports overdue work and refuses NUL characters', async () => {
     const admin = await signIn('admin@example.com');
     const stats = (await admin.get('/api/stats')).body;
     expect(stats.medianResponseHours).toBe(2);
     expect((await admin.get('/api/requests?overdue=true')).body.total).toBe(stats.overdue);
     await admin.get('/api/requests?q=%00').expect(400);
+    await admin
+      .post('/api/requests')
+      .field({ ...draft, title: 'bad\u0000title' })
+      .expect(400);
     await admin.post('/api/requests/1/comments').send({ body: 'a\u0000b' }).expect(400);
   });
 

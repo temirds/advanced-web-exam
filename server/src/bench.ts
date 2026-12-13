@@ -5,6 +5,7 @@
 import type { AddressInfo } from 'node:net';
 import { createApp } from './app.js';
 import { createPool, migrate } from './db.js';
+import { SELECT } from './requests.js';
 import { DEMO_PASSWORD, seed } from './seed.js';
 
 const url = process.env.BENCH_DATABASE_URL;
@@ -90,9 +91,12 @@ async function measure(label: string) {
   report(label, 'staff, newest page, 20 at once', times);
   console.log(`${label} | throughput ${(RUNS / ((performance.now() - started) / 1000)).toFixed(0)} requests/s`);
   for (const [name, sql] of [
-    ['newest page', 'SELECT id FROM requests ORDER BY created_at DESC, id DESC LIMIT 20'],
-    ['count of all', 'SELECT count(*) FROM requests'],
-    ['search', `SELECT count(*) FROM requests WHERE (title || ' ' || address) ILIKE '%c4ca4238%'`],
+    ['newest page', `${SELECT} ORDER BY r.created_at DESC, r.id DESC LIMIT 20`],
+    ['count of all', 'SELECT count(*)::int FROM requests r'],
+    [
+      'search',
+      `${SELECT} WHERE (r.title || ' ' || r.address) ILIKE '%c4ca4238%' ORDER BY r.created_at DESC, r.id DESC LIMIT 20`,
+    ],
   ] as const) {
     const plan = await db.query(`EXPLAIN (ANALYZE, BUFFERS) ${sql}`);
     console.log(`--- plan, ${label}, ${name}\n` + plan.rows.map((r) => r['QUERY PLAN']).join('\n'));

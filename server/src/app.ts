@@ -8,7 +8,7 @@ import { parse as parseYaml } from 'yaml';
 import { categoriesRouter, statsRouter, usersRouter } from './admin.js';
 import { authRouter, loadUser } from './auth.js';
 import type { Db } from './db.js';
-import { errorHandler, forbidden, HttpError, notFound } from './errors.js';
+import { errorHandler, forbidden, notFound, refuseNul } from './errors.js';
 import { createHub } from './events.js';
 import { limiter } from './limits.js';
 import { domainAcceptsMail, type MailDomainCheck } from './policy.js';
@@ -32,12 +32,9 @@ export function createApp(db: Db, options: AppOptions = {}) {
   app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
   app.use(express.json({ limit: '50kb' }));
   app.use(cookieParser());
-  // PostgreSQL cannot store NUL characters; refuse them instead of failing with a 500.
   app.use((req, _res, next) => {
-    const text = req.originalUrl + JSON.stringify(req.body ?? '');
-    next(
-      /%00|\\u0000/.test(text) ? new HttpError(400, 'bad_input', 'Input contains a forbidden character') : undefined,
-    );
+    refuseNul([req.originalUrl.includes('%00') ? '\0' : '', req.body]);
+    next();
   });
 
   // CSRF defence in addition to SameSite: a write coming from another origin is refused.
