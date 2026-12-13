@@ -13,7 +13,7 @@ docker compose up --build
 
 Open http://localhost:3000. API reference: http://localhost:3000/api/docs
 
-Demo accounts, created in an empty database while `SEED_DEMO=true` (password `demo-password`):
+Demo accounts, created in an empty database while `SEED_DEMO=true` (password `Demo-pass-2026`, or the value of `DEMO_PASSWORD`):
 
 | Email               | Role    |
 | ------------------- | ------- |
@@ -40,6 +40,7 @@ PowerShell: `$env:DATABASE_URL = '...'; $env:SEED_DEMO = 'true'`.
 | Command                                          | What it does                                                                |
 | ------------------------------------------------ | --------------------------------------------------------------------------- |
 | `npm test`                                       | Server integration tests (**they wipe the test database**) and client tests |
+| `npm run test:e2e`                               | Browser tests; needs `npm run build` and an empty `cityreq_e2e` database    |
 | `npm run lint`                                   | ESLint and Prettier                                                         |
 | `npm run build`                                  | Type check and production build                                             |
 | `BENCH_DATABASE_URL=... npm run bench -w server` | Latency measurement (**wipes that database**)                               |
@@ -63,14 +64,15 @@ docs/    requirements, architecture, security, performance
 
 - Live updates are held in memory, so they work with a single server instance only.
 - Photos are stored in the database; object storage would be better at scale.
-- No email verification or password reset.
+- Registration checks that the email domain can receive mail, not that the mailbox exists (no confirmation
+  letter), and there is no password reset. Both need a mail provider.
 - No map or geocoding: location is a street address plus a district.
 
 ## Attribution
 
 Libraries: Express, node-postgres, Zod, bcryptjs, Helmet, Multer, express-rate-limit, Swagger UI, React,
 React Router, TanStack Query, Vite, Vitest, Testing Library, Supertest. Font: Overpass (SIL OFL 1.1).
-All sample data is synthetic.
+Sample complaints name real public places in Almaty; the problems and all people in them are invented.
 
 ## AI assistance
 

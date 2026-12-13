@@ -2,7 +2,9 @@
 
 ## Authentication
 
-1. Register or log in; the password is compared with a bcrypt hash (cost 10).
+1. Register or log in; the password is compared with a bcrypt hash (cost 10). A new password needs 10+
+   characters, both letter cases and a digit, must not contain a common word or the email name, and is at most
+   72 bytes because bcrypt ignores the rest. The email domain must accept mail (DNS MX lookup).
 2. The server creates a random 256-bit token, stores only its SHA-256 hash with a 7-day expiry, and sends the
    token in an `httpOnly`, `SameSite=Lax` cookie (`Secure` when `COOKIE_SECURE=true`).
 3. Every API call resolves the cookie to a user. Logout deletes the session.
@@ -33,7 +35,7 @@ Checks are made on the server; hiding buttons in the client is only convenience.
 | A07 Authentication failures | Rate limit on register and login, same message for unknown email and wrong password         |
 | A08 Integrity failures      | `npm ci` from the lock file                                                                 |
 | A09 Logging and monitoring  | Server errors are logged; no alerting (limitation)                                          |
-| A10 SSRF                    | The server makes no outbound requests                                                       |
+| A10 SSRF                    | Only a DNS lookup of the email domain at registration; no URL from a user is fetched        |
 
 ## CSRF and CORS
 
@@ -43,9 +45,10 @@ rejecting requests whose `Origin` host differs from the server's host.
 ## Uploads
 
 2 MB limit, one file, type decided by the file's first bytes (JPEG, PNG, WebP), served with `nosniff` and only
-to users who may read the request.
+to users who may read the request. Images are decoded and re-encoded, which removes EXIF data including GPS
+position, and a pixel limit guards against decompression bombs.
 
 ## Remaining risks
 
-No email verification, no account lockout beyond the per-IP rate limit, no alerting, and demo credentials are
-public when seeding is on. Images are not re-encoded, so metadata such as GPS position stays in the photo.
+Mailboxes are not confirmed by letter, no account lockout beyond the per-IP rate limit, no alerting, and demo credentials are
+public when seeding is on.

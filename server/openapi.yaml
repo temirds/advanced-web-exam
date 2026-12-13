@@ -26,7 +26,12 @@ components:
       required: [email, password]
       properties:
         email: { type: string, format: email, example: citizen@example.com }
-        password: { type: string, minLength: 8, maxLength: 72, example: demo-password }
+        password:
+          type: string
+          example: Demo-pass-2026
+          description: |
+            On registration: 10+ characters, at most 72 bytes, upper and lower case, a digit, no common words,
+            not the email name.
     Status: { type: string, enum: [new, in_progress, resolved, rejected] }
     District: { type: string, enum: [Almaly, Alatau, Auezov, Bostandyk, Medeu, Nauryzbai, Turksib, Zhetysu] }
     Request:

@@ -17,7 +17,7 @@ work from any computer or phone, and everyone sees the same current state.
 
 | #   | Story                                         | Accepted when                                                                   | Test                 |
 | --- | --------------------------------------------- | ------------------------------------------------------------------------------- | -------------------- |
-| 1   | As a citizen I create an account              | registration signs me in as `citizen`; a repeated email gets 409                | authentication       |
+| 1   | As a citizen I create an account              | signs me in as `citizen`; repeated email 409; weak password or bad domain 400   | authentication       |
 | 2   | As a citizen I report a problem with a photo  | the request is `new` and shows the photo; bad fields or a non-image are refused | requests             |
 | 3   | As a citizen I see only my requests           | another citizen gets 404 for my request, photo and comments                     | requests             |
 | 4   | As a citizen I see progress without reloading | a status change appears on my open page                                         | manual browser check |
