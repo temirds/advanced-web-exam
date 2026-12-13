@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api, STATUS_LABEL, type Category, type Role, type Stats, type User } from '../api';
 import { useUser } from '../auth';
 import { Problem } from '../ui';
@@ -72,6 +73,33 @@ function Categories() {
   );
 }
 
+function PersonRow({ person, self, save }: { person: User; self: boolean; save: (role: Role) => void }) {
+  const [role, setRole] = useState<Role>(person.role);
+  return (
+    <tr>
+      <td>{person.name}</td>
+      <td>{person.email}</td>
+      <td className="actions">
+        <select
+          aria-label={`Role of ${person.name}`}
+          value={role}
+          disabled={self}
+          onChange={(e) => setRole(e.target.value as Role)}
+        >
+          <option value="citizen">citizen</option>
+          <option value="staff">staff</option>
+          <option value="admin">admin</option>
+        </select>
+        {role !== person.role && (
+          <button type="button" onClick={() => save(role)}>
+            Save role
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
 function People() {
   const me = useUser();
   const client = useQueryClient();
@@ -96,22 +124,12 @@ function People() {
         </thead>
         <tbody>
           {list.data?.map((u) => (
-            <tr key={u.id}>
-              <td>{u.name}</td>
-              <td>{u.email}</td>
-              <td>
-                <select
-                  aria-label={`Role of ${u.name}`}
-                  value={u.role}
-                  disabled={u.id === me.id}
-                  onChange={(e) => change.mutate({ id: u.id, role: e.target.value as Role })}
-                >
-                  <option value="citizen">citizen</option>
-                  <option value="staff">staff</option>
-                  <option value="admin">admin</option>
-                </select>
-              </td>
-            </tr>
+            <PersonRow
+              key={`${u.id}-${u.role}`}
+              person={u}
+              self={u.id === me.id}
+              save={(role) => change.mutate({ id: u.id, role })}
+            />
           ))}
         </tbody>
       </table>
@@ -135,6 +153,18 @@ export default function Admin() {
               ? 'No request has been resolved yet.'
               : `On average a request is resolved in ${stats.data.avgResolutionHours} hours.`}
           </p>
+          <dl className="facts">
+            <dt>Median time until work starts</dt>
+            <dd>
+              {stats.data.medianResponseHours === null ? 'No data yet' : `${stats.data.medianResponseHours} hours`}
+            </dd>
+            <dt>Unassigned for over a day</dt>
+            <dd>{stats.data.unassignedOverDay}</dd>
+            <dt>Open for over 3 days</dt>
+            <dd>
+              <Link to="/?overdue=true">{stats.data.overdue}</Link>
+            </dd>
+          </dl>
           <h2>By status</h2>
           <Bars rows={stats.data.byStatus.map((s) => ({ label: STATUS_LABEL[s.status], count: s.count }))} />
           <h2>By category</h2>

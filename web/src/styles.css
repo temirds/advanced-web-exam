@@ -33,7 +33,7 @@ a {
   text-underline-offset: 0.15em;
 }
 :focus-visible {
-  outline: 3px solid var(--signal);
+  outline: 3px solid var(--plate);
   outline-offset: 2px;
 }
 
@@ -285,4 +285,57 @@ ol.log .sub {
   .bar {
     grid-template-columns: 8rem 1fr 2rem;
   }
+}
+
+.rules {
+  margin: -0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+.rules li::before {
+  content: '\2610';
+  margin-right: 0.5em;
+}
+.rules li.met {
+  color: var(--ok);
+}
+.rules li.met::before {
+  content: '\2611';
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.skip {
+  position: absolute;
+  left: -999rem;
+}
+.skip:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+  background: var(--paper);
+  padding: 0.5rem;
+  z-index: 1;
+}
+main:focus {
+  outline: none;
+}
+
+.idle {
+  position: fixed;
+  inset: auto 1rem 1rem 1rem;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  max-width: 40rem;
+  padding: 1rem;
+  background: var(--signal);
+  border: 3px solid var(--ink);
 }

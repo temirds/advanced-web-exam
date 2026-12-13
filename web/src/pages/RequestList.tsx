@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, DISTRICTS, formatDate, STATUS_LABEL, type Category, type CityRequest, type Page } from '../api';
 import { useUser } from '../auth';
@@ -29,8 +30,21 @@ export default function RequestList() {
       { replace: true },
     );
   };
+  // The box keeps its own text so that a search is sent after typing pauses, not on every key.
+  const q = params.get('q') ?? '';
+  const [text, setText] = useState(q);
+  const [seen, setSeen] = useState(q);
+  if (q !== seen) {
+    setSeen(q);
+    setText(q);
+  }
+  useEffect(() => {
+    if (text === q) return;
+    const timer = setTimeout(() => set('q', text), 300);
+    return () => clearTimeout(timer);
+  });
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
-  const filtered = ['q', 'status', 'district', 'category', 'mine'].some((key) => params.has(key));
+  const filtered = ['q', 'status', 'district', 'category', 'mine', 'overdue'].some((key) => params.has(key));
 
   return (
     <>
@@ -38,12 +52,7 @@ export default function RequestList() {
       <div className="filters">
         <label>
           Search title or address
-          <input
-            type="search"
-            maxLength={100}
-            value={params.get('q') ?? ''}
-            onChange={(e) => set('q', e.target.value)}
-          />
+          <input type="search" maxLength={100} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <label>
           Status
@@ -81,6 +90,16 @@ export default function RequestList() {
         <label className="check">
           <input
             type="checkbox"
+            checked={params.get('overdue') === 'true'}
+            onChange={(e) => set('overdue', e.target.checked ? 'true' : '')}
+          />
+          Only overdue (open for more than 3 days)
+        </label>
+      )}
+      {user.role !== 'citizen' && (
+        <label className="check">
+          <input
+            type="checkbox"
             checked={params.get('mine') === 'true'}
             onChange={(e) => set('mine', e.target.checked ? 'true' : '')}
           />
@@ -90,7 +109,15 @@ export default function RequestList() {
 
       <Problem error={list.error} retry={() => void list.refetch()} />
       {list.isPending && <p>Loading requests…</p>}
-      {list.data && list.data.items.length === 0 && (
+      {list.data && list.data.items.length === 0 && list.data.total > 0 && (
+        <p>
+          This page is empty.{' '}
+          <button type="button" className="secondary" onClick={() => set('page', '')}>
+            Go to the first page
+          </button>
+        </p>
+      )}
+      {list.data && list.data.total === 0 && (
         <p>
           {filtered ? 'No requests match these filters.' : 'There are no requests yet.'}{' '}
           {!filtered && user.role === 'citizen' && <Link to="/new">Report the first problem</Link>}

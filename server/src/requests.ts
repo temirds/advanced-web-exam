@@ -1,9 +1,10 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import multer from 'multer';
+import sharp from 'sharp';
 import { z } from 'zod';
 import { currentUser, requireRole, type User } from './auth.js';
 import { transaction, type Db } from './db.js';
-import { forbidden, HttpError, idParam, notFound, parse } from './errors.js';
+import { forbidden, HttpError, idParam, notFound, parse, refuseNul } from './errors.js';
 import type { Hub } from './events.js';
 
 export const STATUSES = ['new', 'in_progress', 'resolved', 'rejected'] as const;
@@ -25,6 +26,8 @@ const TRANSITIONS: Record<Status, Status[]> = {
   resolved: ['in_progress'],
   rejected: [],
 };
+/** An open request older than this is overdue. */
+export const OVERDUE_HOURS = 72;
 export const canTransition = (from: Status, to: Status) => TRANSITIONS[from].includes(to);
 
 /** The file's own first bytes decide its type; the client's header is not trusted. */
@@ -33,6 +36,16 @@ export function detectImage(data: Buffer): string | null {
   if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
   if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
+}
+
+/** Re-encodes the image in its own format, which drops EXIF data such as the GPS position. */
+export async function cleanImage(data: Buffer): Promise<Buffer> {
+  try {
+    // rotate() applies the camera orientation before that information is removed.
+    return await sharp(data, { limitInputPixels: 40_000_000 }).rotate().toBuffer();
+  } catch {
+    throw new HttpError(400, 'bad_photo', 'The photo is damaged or too large in pixels');
+  }
 }
 
 const newRequest = z.object({
@@ -49,11 +62,12 @@ const listQuery = z.object({
   district: z.enum(DISTRICTS).optional(),
   category: idParam.optional(),
   mine: z.enum(['true', 'false']).optional(),
+  overdue: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-const SELECT = `
+export const SELECT = `
   SELECT r.id, r.title, r.description, r.address, r.district, r.status,
          r.category_id AS "categoryId", c.name AS category,
          r.author_id AS "authorId", a.name AS author,
@@ -65,9 +79,16 @@ const SELECT = `
   JOIN users a ON a.id = r.author_id
   LEFT JOIN users s ON s.id = r.assignee_id`;
 
-export function requestsRouter(db: Db, hub: Hub): Router {
+export function requestsRouter(
+  db: Db,
+  hub: Hub,
+  limits: { writes: RequestHandler; creations: RequestHandler },
+): Router {
   const router = Router();
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 10, parts: 11, fieldSize: 16 * 1024 },
+  });
 
   router.use((req, _res, next) => {
     currentUser(req);
@@ -96,6 +117,12 @@ export function requestsRouter(db: Db, hub: Hub): Router {
 
     if (user.role === 'citizen') add((p) => `r.author_id = ${p}`, user.id);
     else if (query.mine === 'true') add((p) => `r.assignee_id = ${p}`, user.id);
+    if (query.overdue === 'true') {
+      add(
+        (p) => `r.status IN ('new','in_progress') AND r.created_at < now() - make_interval(hours => ${p})`,
+        OVERDUE_HOURS,
+      );
+    }
     if (query.status) add((p) => `r.status = ${p}`, query.status);
     if (query.district) add((p) => `r.district = ${p}`, query.district);
     if (query.category) add((p) => `r.category_id = ${p}`, query.category);
@@ -115,11 +142,14 @@ export function requestsRouter(db: Db, hub: Hub): Router {
     res.json({ items: rows, total: count.rows[0].total, page: query.page, pageSize: query.pageSize });
   });
 
-  router.post('/', upload.single('photo'), async (req, res) => {
+  router.post('/', limits.creations, upload.single('photo'), async (req, res) => {
     const user = currentUser(req);
+    refuseNul(req.body);
     const input = parse(newRequest, req.body);
     const photoType = req.file ? detectImage(req.file.buffer) : null;
     if (req.file && !photoType) throw new HttpError(400, 'bad_photo', 'Photo must be a JPEG, PNG or WebP image');
+
+    const photo = req.file ? await cleanImage(req.file.buffer) : null;
 
     const id = await transaction(db, async (client) => {
       const category = await client.query('SELECT 1 FROM categories WHERE id = $1 AND active', [input.categoryId]);
@@ -127,16 +157,7 @@ export function requestsRouter(db: Db, hub: Hub): Router {
       const { rows } = await client.query(
         `INSERT INTO requests (title, description, address, district, category_id, author_id, photo, photo_type)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-        [
-          input.title,
-          input.description,
-          input.address,
-          input.district,
-          input.categoryId,
-          user.id,
-          req.file?.buffer ?? null,
-          photoType,
-        ],
+        [input.title, input.description, input.address, input.district, input.categoryId, user.id, photo, photoType],
       );
       await client.query(`INSERT INTO status_events (request_id, actor_id, to_status) VALUES ($1,$2,'new')`, [
         rows[0].id,
@@ -153,7 +174,7 @@ export function requestsRouter(db: Db, hub: Hub): Router {
   router.get('/:id', async (req, res) => {
     const found = await findVisible(req);
     const history = await db.query(
-      `SELECT e.from_status AS "from", e.to_status AS "to", e.created_at AS "createdAt", u.name AS actor
+      `SELECT e.from_status AS "from", e.to_status AS "to", e.note, e.created_at AS "createdAt", u.name AS actor
        FROM status_events e JOIN users u ON u.id = e.actor_id WHERE e.request_id = $1 ORDER BY e.id`,
       [found.id],
     );
@@ -164,13 +185,17 @@ export function requestsRouter(db: Db, hub: Hub): Router {
     const found = await findVisible(req);
     const { rows } = await db.query('SELECT photo, photo_type FROM requests WHERE id = $1', [found.id]);
     if (!rows[0]?.photo) throw notFound();
-    res.set('Cache-Control', 'private, max-age=86400').type(rows[0].photo_type).send(rows[0].photo);
+    res.type(rows[0].photo_type).send(rows[0].photo);
   });
 
-  router.patch('/:id/status', requireRole('staff', 'admin'), async (req, res) => {
+  router.patch('/:id/status', async (req, res) => {
     const user = currentUser(req);
     const id = parse(idParam, req.params.id);
-    const { status } = parse(z.object({ status: z.enum(STATUSES) }), req.body);
+    const { status, note } = parse(
+      z.object({ status: z.enum(STATUSES), note: z.string().trim().max(500).optional() }),
+      req.body,
+    );
+    if (status === 'rejected' && !note) throw new HttpError(400, 'reason_required', 'Say why the request is rejected');
 
     const authorId = await transaction(db, async (client) => {
       // The row lock makes a second, simultaneous change wait and then see the new status.
@@ -179,16 +204,33 @@ export function requestsRouter(db: Db, hub: Hub): Router {
         [id],
       );
       const row = rows[0];
-      if (!row) throw notFound();
+      if (!row || (user.role === 'citizen' && row.author_id !== user.id)) throw notFound();
+      // A citizen may only reopen their own resolved request.
+      const reopening = row.status === 'resolved' && status === 'in_progress';
+      if (user.role === 'citizen' && !reopening) throw forbidden();
       if (user.role === 'staff' && row.assignee_id !== user.id) throw forbidden();
       if (!canTransition(row.status, status)) {
         throw new HttpError(409, 'bad_transition', `A request cannot go from ${row.status} to ${status}`);
       }
       await client.query('UPDATE requests SET status = $1, updated_at = now() WHERE id = $2', [status, id]);
       await client.query(
-        'INSERT INTO status_events (request_id, actor_id, from_status, to_status) VALUES ($1,$2,$3,$4)',
-        [id, user.id, row.status, status],
+        'INSERT INTO status_events (request_id, actor_id, from_status, to_status, note) VALUES ($1,$2,$3,$4,$5)',
+        [id, user.id, row.status, status, note || null],
       );
+      if (reopening && row.assignee_id !== null) {
+        const released = await client.query(
+          `UPDATE requests SET assignee_id = NULL WHERE id = $1
+           AND NOT EXISTS (SELECT 1 FROM users WHERE id = $2 AND role IN ('staff','admin'))`,
+          [id, row.assignee_id],
+        );
+        if (released.rowCount) {
+          await client.query(
+            `INSERT INTO status_events (request_id, actor_id, from_status, to_status, note)
+             VALUES ($1,$2,$3,$3,'Unassigned: no longer on staff')`,
+            [id, user.id, status],
+          );
+        }
+      }
       return row.author_id as number;
     });
 
@@ -200,24 +242,43 @@ export function requestsRouter(db: Db, hub: Hub): Router {
     const user = currentUser(req);
     const id = parse(idParam, req.params.id);
     const { assigneeId } = parse(z.object({ assigneeId: idParam.nullable() }), req.body);
-    if (user.role === 'staff' && assigneeId !== user.id) throw forbidden();
+    if (user.role === 'staff' && assigneeId !== null && assigneeId !== user.id) throw forbidden();
 
-    if (assigneeId !== null) {
-      const staff = await db.query(`SELECT 1 FROM users WHERE id = $1 AND role IN ('staff','admin')`, [assigneeId]);
-      if (!staff.rowCount) throw new HttpError(400, 'bad_assignee', 'Only staff can be assigned');
-    }
-    // Staff may only take a free request; the condition in UPDATE settles a race between two of them.
-    const { rows } = await db.query(
-      `UPDATE requests SET assignee_id = $1, updated_at = now()
-       WHERE id = $2 AND ($3 OR assignee_id IS NULL OR assignee_id = $1) RETURNING author_id`,
-      [assigneeId, id, user.role === 'admin'],
-    );
-    if (!rows[0]) {
-      const exists = await db.query('SELECT 1 FROM requests WHERE id = $1', [id]);
-      if (!exists.rowCount) throw notFound();
-      throw new HttpError(409, 'already_taken', 'Someone else has already taken this request');
-    }
-    hub.publish({ type: 'updated', requestId: id, authorId: rows[0].author_id });
+    const authorId = await transaction(db, async (client) => {
+      // Locking the row settles a race between two people taking the same request.
+      const { rows } = await client.query(
+        'SELECT status, author_id, assignee_id FROM requests WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      const row = rows[0];
+      if (!row) throw notFound();
+      if (user.role === 'staff' && row.assignee_id !== null && row.assignee_id !== user.id) {
+        throw new HttpError(409, 'already_taken', 'Someone else has already taken this request');
+      }
+      if (row.status !== 'new' && row.status !== 'in_progress') {
+        throw new HttpError(409, 'closed', 'A closed request cannot be reassigned');
+      }
+      if (row.assignee_id === assigneeId) return row.author_id as number;
+
+      let note = 'Unassigned';
+      if (assigneeId !== null) {
+        // FOR SHARE keeps the role from changing until the assignment is saved.
+        const staff = await client.query(
+          `SELECT name FROM users WHERE id = $1 AND role IN ('staff','admin') FOR SHARE`,
+          [assigneeId],
+        );
+        if (!staff.rowCount) throw new HttpError(400, 'bad_assignee', 'Only staff can be assigned');
+        note = `Assigned to ${staff.rows[0].name}`;
+      }
+      await client.query('UPDATE requests SET assignee_id = $1, updated_at = now() WHERE id = $2', [assigneeId, id]);
+      await client.query(
+        'INSERT INTO status_events (request_id, actor_id, from_status, to_status, note) VALUES ($1,$2,$3,$3,$4)',
+        [id, user.id, row.status, note],
+      );
+      return row.author_id as number;
+    });
+
+    hub.publish({ type: 'updated', requestId: id, authorId });
     res.json((await db.query(`${SELECT} WHERE r.id = $1`, [id])).rows[0]);
   });
 
@@ -231,7 +292,7 @@ export function requestsRouter(db: Db, hub: Hub): Router {
     res.json(rows);
   });
 
-  router.post('/:id/comments', async (req, res) => {
+  router.post('/:id/comments', limits.writes, async (req, res) => {
     const user: User = currentUser(req);
     const found = await findVisible(req);
     const { body } = parse(z.object({ body: z.string().trim().min(1).max(1000) }), req.body);

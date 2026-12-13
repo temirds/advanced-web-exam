@@ -9,7 +9,11 @@ const db = createPool(databaseUrl);
 await migrate(db);
 if (process.env.SEED_DEMO === 'true') await seed(db);
 
-const app = createApp(db, { secureCookie: process.env.COOKIE_SECURE === 'true' });
+const app = createApp(db, {
+  secureCookie: process.env.COOKIE_SECURE === 'true',
+  idleSeconds: Number(process.env.SESSION_IDLE_SECONDS ?? 60),
+  trustProxy: Number(process.env.TRUST_PROXY ?? 0),
+});
 const port = Number(process.env.PORT ?? 3000);
 const server = app.listen(port, () => console.log(`Listening on http://localhost:${port}`));
 

@@ -43,3 +43,9 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   console.error(error);
   return send(500, 'internal_error', 'Something went wrong on the server');
 };
+
+/** PostgreSQL cannot store NUL characters; refuse them instead of failing with a 500. */
+export function refuseNul(input: unknown): void {
+  if (/\\u0000/.test(JSON.stringify(input ?? '')))
+    throw new HttpError(400, 'bad_input', 'Input contains a forbidden character');
+}

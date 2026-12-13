@@ -6,25 +6,40 @@ import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 import { parse as parseYaml } from 'yaml';
 import { categoriesRouter, statsRouter, usersRouter } from './admin.js';
-import { authRouter, loadUser } from './auth.js';
+import { authRouter, findSession, loadUser } from './auth.js';
 import type { Db } from './db.js';
-import { errorHandler, forbidden, notFound } from './errors.js';
+import { errorHandler, forbidden, notFound, refuseNul } from './errors.js';
 import { createHub } from './events.js';
+import { limiter } from './limits.js';
+import { domainAcceptsMail, type MailDomainCheck } from './policy.js';
 import { requestsRouter } from './requests.js';
 
 export interface AppOptions {
   secureCookie?: boolean;
   authLimit?: number;
+  accountLimit?: number;
+  writeLimit?: number;
+  createLimit?: number;
+  registerLimit?: number;
+  idleSeconds?: number;
+  trustProxy?: number;
+  mailDomainCheck?: MailDomainCheck;
 }
 
 export function createApp(db: Db, options: AppOptions = {}) {
   const app = express();
-  const hub = createHub();
-  app.set('trust proxy', 1);
+  const idleSeconds = options.idleSeconds ?? 60;
+  const hub = createHub(async (tokenHash) => (await findSession(db, tokenHash, idleSeconds))?.user ?? null);
+  // X-Forwarded-For is believed only for this many proxies; otherwise a client could invent its address.
+  app.set('trust proxy', options.trustProxy ?? 0);
   // upgrade-insecure-requests would break plain-HTTP local demos opened by IP.
   app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
   app.use(express.json({ limit: '50kb' }));
   app.use(cookieParser());
+  app.use((req, _res, next) => {
+    refuseNul([req.originalUrl.includes('%00') ? '\0' : '', req.body]);
+    next();
+  });
 
   // CSRF defence in addition to SameSite: a write coming from another origin is refused.
   app.use((req, _res, next) => {
@@ -39,6 +54,11 @@ export function createApp(db: Db, options: AppOptions = {}) {
     next(host === req.get('host') ? undefined : forbidden());
   });
 
+  // Personal data must not stay in the browser or a proxy cache after sign-out.
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   app.get('/api/health', async (_req, res) => {
     try {
       await db.query('SELECT 1');
@@ -51,12 +71,24 @@ export function createApp(db: Db, options: AppOptions = {}) {
   const spec = parseYaml(readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8'));
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(spec));
 
-  app.use('/api', loadUser(db));
+  app.use('/api', loadUser(db, idleSeconds));
   app.use(
     '/api/auth',
-    authRouter(db, { secureCookie: options.secureCookie ?? false, authLimit: options.authLimit ?? 30 }),
+    authRouter(db, {
+      secureCookie: options.secureCookie ?? false,
+      authLimit: options.authLimit ?? 30,
+      accountLimit: options.accountLimit ?? 10,
+      idleSeconds,
+      registerLimit: options.registerLimit ?? 10,
+      mailDomainCheck: options.mailDomainCheck ?? domainAcceptsMail,
+    }),
   );
-  app.use('/api/requests', requestsRouter(db, hub));
+  const writes = limiter(options.writeLimit ?? 60, { keyGenerator: (req) => String(req.user!.id) });
+  const creations = limiter(options.createLimit ?? 10, {
+    windowMs: 60 * 60 * 1000,
+    keyGenerator: (req) => String(req.user!.id),
+  });
+  app.use('/api/requests', requestsRouter(db, hub, { writes, creations }));
   app.use('/api/categories', categoriesRouter(db));
   app.use('/api/users', usersRouter(db));
   app.use('/api/stats', statsRouter(db));

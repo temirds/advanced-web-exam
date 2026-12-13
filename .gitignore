@@ -5,3 +5,5 @@ coverage/
 *.log
 # course material, not ours to publish
 Advanced Web Exam.pdf
+test-results/
+playwright-report/

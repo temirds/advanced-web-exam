@@ -41,6 +41,11 @@ function StaffControls({ request }: { request: Detail }) {
   });
   const assign = (assigneeId: number | null) =>
     change.mutate({ path: 'assignee', method: 'PUT', body: { assigneeId } });
+  // The choice is saved with a button: arrowing through a closed list must not assign anyone.
+  const [chosen, setChosen] = useState<string>();
+  const [reason, setReason] = useState('');
+  const selected = chosen ?? String(request.assigneeId ?? '');
+  const open = request.status === 'new' || request.status === 'in_progress';
   const mayChangeStatus = user.role === 'admin' || request.assigneeId === user.id;
 
   return (
@@ -48,28 +53,40 @@ function StaffControls({ request }: { request: Detail }) {
       <h2 id="work">Work on this request</h2>
       <Problem error={change.error} />
       <div className="actions">
-        {user.role === 'staff' && request.assigneeId === null && (
+        {open && user.role === 'staff' && request.assigneeId === null && (
           <button type="button" disabled={change.isPending} onClick={() => assign(user.id)}>
             Take this request
           </button>
         )}
-        {user.role === 'admin' && (
-          <label>
-            Assigned to{' '}
-            <select
-              value={request.assigneeId ?? ''}
-              onChange={(e) => assign(e.target.value ? Number(e.target.value) : null)}
+        {open && user.role === 'staff' && request.assigneeId === user.id && (
+          <button type="button" className="secondary" disabled={change.isPending} onClick={() => assign(null)}>
+            Release
+          </button>
+        )}
+        {open && user.role === 'admin' && (
+          <>
+            <label>
+              Assigned to{' '}
+              <select value={selected} onChange={(e) => setChosen(e.target.value)}>
+                <option value="">Nobody</option>
+                {people.data
+                  ?.filter((p) => p.role !== 'citizen')
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="secondary"
+              disabled={change.isPending}
+              onClick={() => assign(selected ? Number(selected) : null)}
             >
-              <option value="">Nobody</option>
-              {people.data
-                ?.filter((p) => p.role !== 'citizen')
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-            </select>
-          </label>
+              Assign
+            </button>
+          </>
         )}
         {mayChangeStatus &&
           NEXT[request.status].map(({ to, label }) => (
@@ -77,14 +94,42 @@ function StaffControls({ request }: { request: Detail }) {
               key={to}
               type="button"
               className={to === 'rejected' ? 'secondary' : ''}
-              disabled={change.isPending}
-              onClick={() => change.mutate({ path: 'status', method: 'PATCH', body: { status: to } })}
+              disabled={change.isPending || (to === 'rejected' && !reason.trim())}
+              onClick={() =>
+                change.mutate({
+                  path: 'status',
+                  method: 'PATCH',
+                  body: { status: to, note: to === 'rejected' ? reason : undefined },
+                })
+              }
             >
               {label}
             </button>
           ))}
       </div>
+      {mayChangeStatus && open && (
+        <div className="stack">
+          <label htmlFor="reason">Reason, needed to reject</label>
+          <input id="reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+      )}
     </section>
+  );
+}
+
+function Reopen({ id }: { id: number }) {
+  const client = useQueryClient();
+  const reopen = useMutation({
+    mutationFn: () => api(`/requests/${id}/status`, { method: 'PATCH', body: { status: 'in_progress' } }),
+    onSettled: () => client.invalidateQueries(),
+  });
+  return (
+    <>
+      <Problem error={reopen.error} />
+      <button type="button" className="secondary" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
+        The problem is back, reopen
+      </button>
+    </>
   );
 }
 
@@ -179,11 +224,17 @@ export default function RequestDetail() {
       <p className="description">{r.description}</p>
       {r.hasPhoto && <img className="photo" src={`/api/requests/${r.id}/photo`} alt={`Photo of: ${r.title}`} />}
       {user.role !== 'citizen' && <StaffControls request={r} />}
+      {user.role === 'citizen' && r.status === 'resolved' && <Reopen id={r.id} />}
       <h2>History</h2>
       <ol className="log">
         {r.history.map((h, i) => (
           <li key={i}>
-            {h.from ? `${STATUS_LABEL[h.from]} to ${STATUS_LABEL[h.to]}` : 'Request created'}
+            {!h.from
+              ? 'Request created'
+              : h.from === h.to
+                ? h.note
+                : `${STATUS_LABEL[h.from]} to ${STATUS_LABEL[h.to]}`}
+            {h.from !== h.to && h.note && `: ${h.note}`}
             <span className="sub">
               , {h.actor}, {formatDate(h.createdAt)}
             </span>

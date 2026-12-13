@@ -15,25 +15,33 @@ work from any computer or phone, and everyone sees the same current state.
 
 ## User stories and acceptance criteria
 
-| #   | Story                                         | Accepted when                                                                   | Test                 |
-| --- | --------------------------------------------- | ------------------------------------------------------------------------------- | -------------------- |
-| 1   | As a citizen I create an account              | registration signs me in as `citizen`; a repeated email gets 409                | authentication       |
-| 2   | As a citizen I report a problem with a photo  | the request is `new` and shows the photo; bad fields or a non-image are refused | requests             |
-| 3   | As a citizen I see only my requests           | another citizen gets 404 for my request, photo and comments                     | requests             |
-| 4   | As a citizen I see progress without reloading | a status change appears on my open page                                         | manual browser check |
-| 5   | As staff I take a request                     | when two people take it at once, one succeeds and one gets 409                  | requests             |
-| 6   | As staff I change the status of my request    | only allowed transitions succeed; each is recorded with actor and time          | requests             |
-| 7   | As anyone I find a request                    | search, filters and pages return correct totals                                 | requests             |
-| 8   | As an admin I manage categories and roles     | non-admins get 403; a hidden category cannot be used                            | administration       |
+| #   | Story                                         | Accepted when                                                                   | Test           |
+| --- | --------------------------------------------- | ------------------------------------------------------------------------------- | -------------- |
+| 1   | As a citizen I create an account              | signs me in as `citizen`; repeated email 409; weak password or bad domain 400   | authentication |
+| 2   | As a citizen I report a problem with a photo  | the request is `new` and shows the photo; bad fields or a non-image are refused | requests       |
+| 3   | As a citizen I see only my requests           | another citizen gets 404 for my request, photo and comments                     | requests       |
+| 9   | As a citizen I reopen a problem that returned | only the author; a rejection always carries a reason                            | workflow       |
+| 4   | As a citizen I see progress without reloading | a status change appears on my open page                                         | browser test   |
+| 5   | As staff I take a request                     | when two people take it at once, one succeeds and one gets 409                  | requests       |
+| 6   | As staff I change the status of my request    | only allowed transitions succeed; each is recorded with actor and time          | requests       |
+| 7   | As anyone I find a request                    | search, filters and pages return correct totals                                 | requests       |
+| 8   | As an admin I manage categories and roles     | non-admins get 403; a hidden category cannot be used                            | administration |
 
 ## Non-functional requirements
 
-- p95 of the request list under 200 ms with 100 000 requests (see performance.md).
+- p95 of the request list under 200 ms with 100 000 requests and one client at a time. With 20 concurrent
+  clients this is not met yet (see performance.md).
 - Usable on a 390 px wide screen and with a keyboard only.
 - Passwords are stored only as bcrypt hashes.
 - One command starts the whole system.
 
 ## Success indicators
 
-Median time from report to "in progress", average resolution time (shown in the summary page), share of
-requests still unassigned after one day.
+All are shown on the summary page. Targets are assumptions to confirm with a real service.
+
+| Indicator                                    | Target            |
+| -------------------------------------------- | ----------------- |
+| Median time from report until work starts    | under 24 hours    |
+| Average time until first resolution          | under 72 hours    |
+| Requests unassigned after one day            | under 10 of open  |
+| Requests open for more than 3 days (overdue) | under 15% of open |
