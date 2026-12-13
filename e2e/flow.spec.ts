@@ -28,6 +28,9 @@ test('a report travels from the citizen to staff and back live', async ({ browse
   await staff.getByRole('button', { name: 'Take this request' }).click();
   await staff.getByRole('button', { name: 'Start work' }).click();
 
+  await staff.getByRole('button', { name: 'Sign out' }).click();
+  await expect(staff.getByRole('button', { name: 'Sign in' })).toBeVisible();
+
   // The citizen's page was not reloaded: the change arrived over Server-Sent Events.
   await expect(citizen.getByText('New to In progress')).toBeVisible();
 });
@@ -43,6 +46,15 @@ test('registration explains the password rules and works on a phone screen', asy
   await expect(page.getByText('The passwords do not match.')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Password rules' })).toContainText('At least 10 characters: not yet');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test('the navigation link clears the search box', async ({ browser }) => {
+  const page = await signIn(browser, 'staff@example.com');
+  const box = page.getByLabel('Search title or address');
+  await box.fill('abai');
+  await expect(page).toHaveURL(/q=abai/);
+  await page.getByRole('link', { name: 'Requests', exact: true }).click();
+  await expect(box).toHaveValue('');
 });
 
 test('the main pages have no detectable accessibility violations', async ({ browser }) => {

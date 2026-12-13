@@ -8,12 +8,12 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { ApiError } from './api';
 import App from './App';
+import { signedOut } from './auth';
 
 /** Any 401 means the session ended: forget the previous user's data and show the sign-in page. */
 function onError(error: unknown) {
   if (error instanceof ApiError && error.status === 401 && client.getQueryData(['me'])) {
-    client.clear();
-    client.setQueryData(['me'], null);
+    signedOut(client);
   }
 }
 

@@ -33,6 +33,11 @@ export default function RequestList() {
   // The box keeps its own text so that a search is sent after typing pauses, not on every key.
   const q = params.get('q') ?? '';
   const [text, setText] = useState(q);
+  const [seen, setSeen] = useState(q);
+  if (q !== seen) {
+    setSeen(q);
+    setText(q);
+  }
   useEffect(() => {
     if (text === q) return;
     const timer = setTimeout(() => set('q', text), 300);
