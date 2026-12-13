@@ -1,12 +1,24 @@
 {
   "name": "city-requests",
   "private": true,
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
     "build": "npm run build -w web && npm run build -w server",
     "test": "npm test -w server && npm test -w web",
     "lint": "eslint . && prettier --check .",
     "dev:server": "npm run dev -w server",
-    "dev:web": "npm run dev -w web"
+    "dev:web": "npm run dev -w web",
+    "format": "prettier --write ."
+  },
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "prettier": "^3.10.2",
+    "typescript-eslint": "^8.75.0"
   }
 }

@@ -67,13 +67,25 @@ paths:
               allOf:
                 - { $ref: '#/components/schemas/Credentials' }
                 - { type: object, required: [name], properties: { name: { type: string } } }
-      responses: { '201': { description: Created }, '400': { description: Invalid input }, '409': { description: Email taken }, '429': { description: Too many attempts } }
+      responses:
+        {
+          '201': { description: Created },
+          '400': { description: Invalid input },
+          '409': { description: Email taken },
+          '429': { description: Too many attempts },
+        }
   /api/auth/login:
     post:
       summary: Sign in
       security: []
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } } }
-      responses: { '200': { description: Signed in }, '401': { description: Wrong email or password }, '429': { description: Too many attempts } }
+      requestBody:
+        { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } } }
+      responses:
+        {
+          '200': { description: Signed in },
+          '401': { description: Wrong email or password },
+          '429': { description: Too many attempts },
+        }
   /api/auth/logout:
     post: { summary: End the session, responses: { '204': { description: Signed out } } }
   /api/auth/me:
@@ -117,43 +129,105 @@ paths:
                 district: { $ref: '#/components/schemas/District' }
                 categoryId: { type: integer }
                 photo: { type: string, format: binary, description: JPEG, PNG or WebP up to 2 MB }
-      responses: { '201': { description: Created }, '400': { description: Invalid input }, '413': { description: Photo too large } }
+      responses:
+        {
+          '201': { description: Created },
+          '400': { description: Invalid input },
+          '413': { description: Photo too large },
+        }
   /api/requests/{id}:
     parameters: [{ $ref: '#/components/parameters/id' }]
-    get: { summary: One request with its status history, responses: { '200': { description: OK }, '404': { description: Not found } } }
+    get:
+      {
+        summary: One request with its status history,
+        responses: { '200': { description: OK }, '404': { description: Not found } },
+      }
   /api/requests/{id}/photo:
     parameters: [{ $ref: '#/components/parameters/id' }]
-    get: { summary: The attached photo, responses: { '200': { description: Image }, '404': { description: Not found } } }
+    get:
+      { summary: The attached photo, responses: { '200': { description: Image }, '404': { description: Not found } } }
   /api/requests/{id}/status:
     parameters: [{ $ref: '#/components/parameters/id' }]
     patch:
       summary: Change status (assigned staff or admin)
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { $ref: '#/components/schemas/Status' } } } } } }
-      responses: { '200': { description: Updated }, '403': { description: Not allowed }, '409': { description: Transition not allowed } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [status],
+                      properties: { status: { $ref: '#/components/schemas/Status' } },
+                    },
+                },
+            },
+        }
+      responses:
+        {
+          '200': { description: Updated },
+          '403': { description: Not allowed },
+          '409': { description: Transition not allowed },
+        }
   /api/requests/{id}/assignee:
     parameters: [{ $ref: '#/components/parameters/id' }]
     put:
       summary: Take a request (staff) or assign it (admin)
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [assigneeId], properties: { assigneeId: { type: integer, nullable: true } } } } } }
-      responses: { '200': { description: Updated }, '403': { description: Not allowed }, '409': { description: Already taken } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [assigneeId],
+                      properties: { assigneeId: { type: integer, nullable: true } },
+                    },
+                },
+            },
+        }
+      responses:
+        { '200': { description: Updated }, '403': { description: Not allowed }, '409': { description: Already taken } }
   /api/requests/{id}/comments:
     parameters: [{ $ref: '#/components/parameters/id' }]
     get: { summary: Comments of a request, responses: { '200': { description: OK } } }
     post:
       summary: Add a comment
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, maxLength: 1000 } } } } } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { type: object, required: [body], properties: { body: { type: string, maxLength: 1000 } } } },
+            },
+        }
       responses: { '201': { description: Created }, '404': { description: Not found } }
   /api/categories:
     get: { summary: List categories, responses: { '200': { description: OK } } }
     post:
       summary: Create a category (admin)
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string } } } } } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { type: object, properties: { name: { type: string } } } } },
+        }
       responses: { '201': { description: Created }, '409': { description: Already exists } }
   /api/categories/{id}:
     parameters: [{ $ref: '#/components/parameters/id' }]
     patch:
       summary: Enable or disable a category (admin)
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { active: { type: boolean } } } } } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { type: object, properties: { active: { type: boolean } } } } },
+        }
       responses: { '200': { description: Updated } }
   /api/users:
     get: { summary: List users (admin), responses: { '200': { description: OK }, '403': { description: Not allowed } } }
@@ -161,10 +235,24 @@ paths:
     parameters: [{ $ref: '#/components/parameters/id' }]
     patch:
       summary: Change a user's role (admin)
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { role: { type: string, enum: [citizen, staff, admin] } } } } } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { type: object, properties: { role: { type: string, enum: [citizen, staff, admin] } } } },
+            },
+        }
       responses: { '200': { description: Updated }, '409': { description: Own role cannot be changed } }
   /api/stats:
-    get: { summary: Counts by status and category, average resolution time (staff, admin), responses: { '200': { description: OK } } }
+    get:
+      {
+        summary: Counts by status and category,
+        average resolution time (staff,
+        admin),
+        responses: { '200': { description: OK } },
+      }
   /api/events:
     get:
       summary: Server-Sent Events stream of request changes the user may see

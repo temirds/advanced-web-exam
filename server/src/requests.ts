@@ -8,7 +8,16 @@ import type { Hub } from './events.js';
 
 export const STATUSES = ['new', 'in_progress', 'resolved', 'rejected'] as const;
 export type Status = (typeof STATUSES)[number];
-export const DISTRICTS = ['Almaly', 'Alatau', 'Auezov', 'Bostandyk', 'Medeu', 'Nauryzbai', 'Turksib', 'Zhetysu'] as const;
+export const DISTRICTS = [
+  'Almaly',
+  'Alatau',
+  'Auezov',
+  'Bostandyk',
+  'Medeu',
+  'Nauryzbai',
+  'Turksib',
+  'Zhetysu',
+] as const;
 
 const TRANSITIONS: Record<Status, Status[]> = {
   new: ['in_progress', 'rejected'],
@@ -118,8 +127,16 @@ export function requestsRouter(db: Db, hub: Hub): Router {
       const { rows } = await client.query(
         `INSERT INTO requests (title, description, address, district, category_id, author_id, photo, photo_type)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-        [input.title, input.description, input.address, input.district, input.categoryId, user.id,
-          req.file?.buffer ?? null, photoType],
+        [
+          input.title,
+          input.description,
+          input.address,
+          input.district,
+          input.categoryId,
+          user.id,
+          req.file?.buffer ?? null,
+          photoType,
+        ],
       );
       await client.query(`INSERT INTO status_events (request_id, actor_id, to_status) VALUES ($1,$2,'new')`, [
         rows[0].id,

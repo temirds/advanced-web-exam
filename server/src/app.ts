@@ -52,7 +52,10 @@ export function createApp(db: Db, options: AppOptions = {}) {
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(spec));
 
   app.use('/api', loadUser(db));
-  app.use('/api/auth', authRouter(db, { secureCookie: options.secureCookie ?? false, authLimit: options.authLimit ?? 30 }));
+  app.use(
+    '/api/auth',
+    authRouter(db, { secureCookie: options.secureCookie ?? false, authLimit: options.authLimit ?? 30 }),
+  );
   app.use('/api/requests', requestsRouter(db, hub));
   app.use('/api/categories', categoriesRouter(db));
   app.use('/api/users', usersRouter(db));

@@ -22,6 +22,8 @@ export function parse<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infe
 
 export const idParam = z.coerce.number().int().positive().max(2_147_483_647);
 
+// Express recognises an error handler by its four parameters, so the unused one stays.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   const send = (status: number, code: string, message: string, details?: unknown) =>
     res.status(status).json({ error: { code, message, details } });

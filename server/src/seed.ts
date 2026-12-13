@@ -42,8 +42,17 @@ export async function seed(db: Db): Promise<void> {
     const { rows } = await db.query(
       `INSERT INTO requests (title, description, address, district, category_id, author_id, assignee_id, status, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now() - make_interval(hours => $9)) RETURNING id`,
-      [title, `${title}. Noticed near ${address}, please check.`, address, district, ids[category], citizen, assignee,
-        status, (samples.length - index) * 7],
+      [
+        title,
+        `${title}. Noticed near ${address}, please check.`,
+        address,
+        district,
+        ids[category],
+        citizen,
+        assignee,
+        status,
+        (samples.length - index) * 7,
+      ],
     );
     await db.query(`INSERT INTO status_events (request_id, actor_id, to_status) VALUES ($1,$2,$3)`, [
       rows[0].id,

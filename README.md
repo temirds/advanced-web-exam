@@ -1,0 +1,82 @@
+# City Requests
+
+A portal where residents report city problems (potholes, dark street lamps, uncollected waste), staff work on
+them, and administrators manage the service. Capstone project for Advanced Web Technologies (topic 8).
+
+## Run
+
+With Docker:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:3000. API reference: http://localhost:3000/api/docs
+
+Demo accounts, created in an empty database while `SEED_DEMO=true` (password `demo-password`):
+
+| Email               | Role    |
+| ------------------- | ------- |
+| citizen@example.com | citizen |
+| staff@example.com   | staff   |
+| admin@example.com   | admin   |
+
+These are public test credentials. Set `SEED_DEMO=false` for anything but a local demo.
+
+## Develop
+
+Requires Node 20.11+ and PostgreSQL 16 (or Docker). Settings are described in `.env.example`.
+
+```bash
+npm ci
+docker run -d --name cityreq-testdb -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cityreq_test -p 5433:5432 postgres:16-alpine
+export DATABASE_URL=postgres://postgres:postgres@localhost:5433/cityreq_test SEED_DEMO=true
+npm run dev:server   # API on :3000
+npm run dev:web      # client on :5173, proxies /api
+```
+
+PowerShell: `$env:DATABASE_URL = '...'; $env:SEED_DEMO = 'true'`.
+
+| Command                                          | What it does                                                                |
+| ------------------------------------------------ | --------------------------------------------------------------------------- |
+| `npm test`                                       | Server integration tests (**they wipe the test database**) and client tests |
+| `npm run lint`                                   | ESLint and Prettier                                                         |
+| `npm run build`                                  | Type check and production build                                             |
+| `BENCH_DATABASE_URL=... npm run bench -w server` | Latency measurement (**wipes that database**)                               |
+
+## Layout
+
+```
+server/  Express API, SQL migrations, OpenAPI file, tests
+web/     React client
+docs/    requirements, architecture, security, performance
+```
+
+## Documentation
+
+- [Requirements](docs/requirements.md)
+- [Architecture and decisions](docs/architecture.md)
+- [Security review](docs/security.md)
+- [Performance](docs/performance.md)
+
+## Known limitations
+
+- Live updates are held in memory, so they work with a single server instance only.
+- Photos are stored in the database; object storage would be better at scale.
+- No email verification or password reset.
+- No map or geocoding: location is a street address plus a district.
+
+## Attribution
+
+Libraries: Express, node-postgres, Zod, bcryptjs, Helmet, Multer, express-rate-limit, Swagger UI, React,
+React Router, TanStack Query, Vite, Vitest, Testing Library, Supertest. Font: Overpass (SIL OFL 1.1).
+All sample data is synthetic.
+
+## AI assistance
+
+The code and documentation were written with the help of an AI coding assistant (Claude Code) and reviewed by
+the author. Declare and adjust this section according to the instructor's policy.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

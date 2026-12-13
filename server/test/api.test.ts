@@ -69,7 +69,10 @@ describe('authentication', () => {
     await register({ email: 'citizen@example.com', name: 'Copy', password: 'long-password' }).expect(409);
     const weak = await register({ email: 'a@example.com', name: 'Al', password: 'short' }).expect(400);
     expect(weak.body.error.details[0].field).toBe('password');
-    await request(app).post('/api/auth/login').send({ email: 'citizen@example.com', password: 'wrong-password' }).expect(401);
+    await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'citizen@example.com', password: 'wrong-password' })
+      .expect(401);
   });
 
   it('refuses a forged cookie, an expired session and a write from a foreign origin', async () => {
@@ -92,7 +95,10 @@ describe('requests', () => {
 
   it('rejects invalid fields, a fake image and an oversized photo', async () => {
     const agent = await signIn('citizen@example.com');
-    await agent.post('/api/requests').field({ ...draft, title: 'x' }).expect(400);
+    await agent
+      .post('/api/requests')
+      .field({ ...draft, title: 'x' })
+      .expect(400);
     await agent.post('/api/requests').field(draft).attach('photo', Buffer.from('<svg/>'), 'a.png').expect(400);
     const big = Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024)]);
     await agent.post('/api/requests').field(draft).attach('photo', big, 'a.png').expect(413);
