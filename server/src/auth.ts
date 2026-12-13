@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import type { Db } from './db.js';
 import { forbidden, HttpError, parse } from './errors.js';
+import { limiter } from './limits.js';
 import { passwordProblems, type MailDomainCheck } from './policy.js';
 
 export type Role = 'citizen' | 'staff' | 'admin';
@@ -70,17 +70,18 @@ const registration = credentials.extend({ name: z.string().trim().min(2).max(80)
 
 export function authRouter(
   db: Db,
-  options: { secureCookie: boolean; authLimit: number; mailDomainCheck: MailDomainCheck },
+  options: { secureCookie: boolean; authLimit: number; accountLimit: number; mailDomainCheck: MailDomainCheck },
 ): Router {
   const router = Router();
-  const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: options.authLimit,
-    standardHeaders: true,
-    legacyHeaders: false,
-    handler: (_req, res) => {
-      res.status(429).json({ error: { code: 'rate_limited', message: 'Too many attempts, try again later' } });
-    },
+  const dummyHash = bcrypt.hashSync(randomBytes(16).toString('hex'), 10);
+  const perAddress = limiter(options.authLimit);
+  // Counts failures per account too, so changing the client address does not give unlimited guesses.
+  const perAccount = limiter(options.accountLimit, {
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) =>
+      String(req.body?.email ?? '')
+        .trim()
+        .toLowerCase(),
   });
   const cookie = { httpOnly: true, sameSite: 'lax', secure: options.secureCookie, path: '/' } as const;
 
@@ -95,7 +96,7 @@ export function authRouter(
     res.cookie(COOKIE, token, { ...cookie, maxAge: SESSION_MS });
   }
 
-  router.post('/register', limiter, async (req, res) => {
+  router.post('/register', perAddress, async (req, res) => {
     const { email, password, name } = parse(registration, req.body);
     if (!(await options.mailDomainCheck(email.split('@')[1]!))) {
       throw new HttpError(400, 'bad_email_domain', 'This email domain cannot receive mail. Check the spelling.');
@@ -110,11 +111,12 @@ export function authRouter(
     res.status(201).json(rows[0]);
   });
 
-  router.post('/login', limiter, async (req, res) => {
+  router.post('/login', perAddress, perAccount, async (req, res) => {
     const { email, password } = parse(credentials, req.body);
     const { rows } = await db.query('SELECT * FROM users WHERE email = $1', [email]);
     const user = rows[0];
-    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    const matches = await bcrypt.compare(password, user?.password_hash ?? dummyHash);
+    if (!user || !matches) {
       throw new HttpError(401, 'bad_credentials', 'Wrong email or password');
     }
     await startSession(res, user.id);

@@ -4,7 +4,10 @@ import pg from 'pg';
 export type Db = pg.Pool;
 
 export function createPool(connectionString: string): Db {
-  return new pg.Pool({ connectionString });
+  const pool = new pg.Pool({ connectionString });
+  // Without a listener, a database restart would crash the process through an idle connection.
+  pool.on('error', (error) => console.error('Idle database connection lost:', error.message));
+  return pool;
 }
 
 const migrationsDir = new URL('../migrations/', import.meta.url);

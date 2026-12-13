@@ -8,7 +8,7 @@ export default defineConfig({
     command: 'node server/dist/index.js',
     url: 'http://localhost:3200/api/health',
     env: {
-      DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/cityreq_e2e',
+      DATABASE_URL: process.env.E2E_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/cityreq_e2e',
       SEED_DEMO: 'true',
       PORT: '3200',
     },

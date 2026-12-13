@@ -1,3 +1,4 @@
+import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -8,9 +9,16 @@ import { canSee } from '../src/events.js';
 import { canTransition } from '../src/requests.js';
 import { DEMO_PASSWORD, seed } from '../src/seed.js';
 
-const db = createPool(process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/cityreq_test');
+// The tests drop the whole schema, so they never read DATABASE_URL and refuse other database names.
+const url = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/cityreq_test';
+if (!new URL(url).pathname.endsWith('_test')) throw new Error('TEST_DATABASE_URL must name a *_test database');
+const db = createPool(url);
 // DNS is replaced so that tests do not depend on the network.
-const app = createApp(db, { authLimit: 1000, mailDomainCheck: async (domain) => domain !== 'no-mail.test' });
+const app = createApp(db, {
+  authLimit: 1000,
+  writeLimit: 1000,
+  mailDomainCheck: async (domain) => domain !== 'no-mail.test',
+});
 
 async function signIn(email: string) {
   const agent = request.agent(app);
@@ -205,5 +213,77 @@ describe('administration', () => {
     await citizen.post('/api/requests').field(draft).expect(400);
     const stats = await admin.get('/api/stats').expect(200);
     expect(stats.body.byStatus).toContainEqual({ status: 'new', count: 11 });
+  });
+});
+
+describe('workflow and limits', () => {
+  it('lets only the author reopen a resolved request and requires a reason to reject', async () => {
+    const citizen = await signIn('citizen@example.com');
+    const admin = await signIn('admin@example.com');
+    const resolved = (await admin.get('/api/requests?status=resolved&pageSize=100')).body.items;
+    const own = resolved.find((r: { author: string }) => r.author === 'Aigerim Citizen').id;
+    await citizen.patch(`/api/requests/${own}/status`).send({ status: 'in_progress' }).expect(200);
+    await citizen.patch(`/api/requests/${own}/status`).send({ status: 'resolved' }).expect(403);
+    await admin.patch('/api/requests/1/status').send({ status: 'rejected' }).expect(400);
+    await admin.patch('/api/requests/1/status').send({ status: 'rejected', note: 'Duplicate' }).expect(200);
+    const staffId = (await admin.get('/api/users')).body.find((u: { role: string }) => u.role === 'staff').id;
+    await admin.put('/api/requests/1/assignee').send({ assigneeId: staffId }).expect(409);
+  });
+
+  it('releases open requests of a demoted employee, records it and protects the own role', async () => {
+    const admin = await signIn('admin@example.com');
+    const me = (await admin.get('/api/auth/me')).body.id;
+    await admin.patch(`/api/users/${me}/role`).send({ role: 'citizen' }).expect(409);
+    const staff = (await admin.get('/api/users')).body.find((u: { email: string }) => u.email === 'staff@example.com');
+    const before = (await admin.get('/api/requests?status=in_progress&pageSize=100')).body.items;
+    const theirs = before.find((r: { assigneeId: number }) => r.assigneeId === staff.id);
+    await admin.patch(`/api/users/${staff.id}/role`).send({ role: 'citizen' }).expect(200);
+    const after = (await admin.get(`/api/requests/${theirs.id}`)).body;
+    expect(after.assigneeId).toBeNull();
+    expect(after.history.at(-1).note).toBe('Unassigned after a role change');
+  });
+
+  it('reports overdue work and refuses NUL characters', async () => {
+    const admin = await signIn('admin@example.com');
+    const stats = (await admin.get('/api/stats')).body;
+    expect(stats.medianResponseHours).toBe(2);
+    expect((await admin.get('/api/requests?overdue=true')).body.total).toBe(stats.overdue);
+    await admin.get('/api/requests?q=%00').expect(400);
+    await admin.post('/api/requests/1/comments').send({ body: 'a\u0000b' }).expect(400);
+  });
+
+  it('limits password guessing per account even when the client fakes its address', async () => {
+    const strict = createApp(db, { authLimit: 1000, accountLimit: 3 });
+    const guess = (n: number) =>
+      request(strict)
+        .post('/api/auth/login')
+        .set('X-Forwarded-For', `10.0.0.${n}`)
+        .send({ email: 'admin@example.com', password: 'wrong' });
+    for (let i = 0; i < 3; i++) await guess(i).expect(401);
+    await guess(9).expect(429);
+  });
+
+  it('delivers a live event to the author over the event stream', async () => {
+    const server = app.listen(0);
+    try {
+      const base = `http://localhost:${(server.address() as AddressInfo).port}/api`;
+      const login = await fetch(`${base}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'citizen@example.com', password: DEMO_PASSWORD }),
+      });
+      const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+      const stream = await fetch(`${base}/events`, { headers: { cookie } });
+      const reader = stream.body!.getReader();
+      await reader.read(); // the retry hint sent on connect
+      const admin = await signIn('admin@example.com');
+      await admin.post('/api/requests/1/comments').send({ body: 'On the way' }).expect(201);
+      const { value } = await reader.read();
+      expect(new TextDecoder().decode(value)).toContain('"type":"commented","requestId":1');
+      await reader.cancel();
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

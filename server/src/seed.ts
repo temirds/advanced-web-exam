@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import bcrypt from 'bcryptjs';
-import { createPool, migrate, type Db } from './db.js';
+import type { PoolClient } from 'pg';
+import { createPool, migrate, transaction, type Db } from './db.js';
 
 export const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo-pass-2026';
 
@@ -202,7 +203,11 @@ const REPLY: Record<Status, string> = {
  * Adds demo accounts, categories and complaints. Existing accounts are left untouched, and nothing
  * is added once there is at least one request.
  */
-export async function seed(db: Db): Promise<void> {
+export async function seed(pool: Db): Promise<void> {
+  await transaction(pool, insertDemoData);
+}
+
+async function insertDemoData(db: PoolClient): Promise<void> {
   if ((await db.query('SELECT 1 FROM requests LIMIT 1')).rowCount) return;
   const password = await bcrypt.hash(DEMO_PASSWORD, 10);
   const userId = async (email: string, name: string, role: string): Promise<number> => {

@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: cityreq
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
@@ -11,10 +12,13 @@ services:
       retries: 20
   app:
     build: .
+    restart: unless-stopped
     ports: ['${APP_PORT:-3000}:3000']
     environment:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/cityreq
-      SEED_DEMO: ${SEED_DEMO:-true}
+      SEED_DEMO: ${SEED_DEMO:-false}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-Demo-pass-2026}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     depends_on:
       db: { condition: service_healthy }
